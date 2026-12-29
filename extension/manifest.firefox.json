@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "FavSync",
+  "version": "1.0.0",
+  "description": "Sincroniza los marcadores de este perfil con la app FavSync.",
+  "permissions": ["bookmarks", "storage", "alarms"],
+  "background": { "scripts": ["background.js"] },
+  "action": { "default_popup": "popup.html", "default_title": "FavSync" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; connect-src ws://127.0.0.1:*"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "favsync@fav-sync.local",
+      "strict_min_version": "121.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  }
+}

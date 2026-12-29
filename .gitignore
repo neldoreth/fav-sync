@@ -1,0 +1,11 @@
+.build/
+build/
+node_modules/
+__pycache__/
+.venv/
+data/
+.DS_Store
+.env
+*.xpi
+.amo-upload-uuid
+CLAUDE.local.md

@@ -1,0 +1,12 @@
+services:
+  fav-sync:
+    build: .
+    container_name: fav-sync
+    restart: unless-stopped
+    # La red por defecto basta y evita crear una nueva (útil si Docker no tiene rangos libres).
+    network_mode: bridge
+    user: "1000:1000"
+    ports:
+      - "8710:8000"
+    volumes:
+      - ./data:/data

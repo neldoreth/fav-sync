@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FavSync</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <form id="login" hidden>
+    <h1>FavSync</h1>
+    <p id="login-help"></p>
+    <input name="user" placeholder="Usuario" autocomplete="username" required>
+    <input name="password" type="password" placeholder="Contraseña" autocomplete="current-password" minlength="8" required>
+    <button id="login-button">Entrar</button>
+    <p id="login-error" class="error"></p>
+  </form>
+
+  <main id="main" hidden>
+    <header>
+      <h1>FavSync</h1>
+      <input id="search" type="search" placeholder="Buscar marcadores">
+      <button id="logout" class="link">Salir</button>
+    </header>
+    <nav id="groups"></nav>
+    <div id="toolbar">
+      <span id="summary"></span>
+      <a id="export" class="button">Exportar HTML</a>
+      <button id="delete-group" class="danger">Borrar grupo del servidor</button>
+    </div>
+    <p id="error" class="error"></p>
+    <div id="tree"></div>
+  </main>
+
+  <dialog id="editor">
+    <form method="dialog">
+      <h2 id="editor-title"></h2>
+      <label>Nombre <input name="title"></label>
+      <label id="url-field">Dirección <input name="url"></label>
+      <label>Carpeta <select name="parent"></select></label>
+      <menu>
+        <button value="cancel" formnovalidate>Cancelar</button>
+        <button value="save">Guardar</button>
+      </menu>
+    </form>
+  </dialog>
+  <script src="/static/app.js"></script>
+</body>
+</html>

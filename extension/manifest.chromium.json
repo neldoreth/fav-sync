@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "FavSync",
+  "version": "1.0.0",
+  "description": "Sincroniza los marcadores de este perfil con la app FavSync.",
+  "permissions": ["bookmarks", "storage", "alarms"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "FavSync" },
+  "minimum_chrome_version": "116"
+}
