@@ -12,7 +12,7 @@ Chrome / Edge / Firefox  ──extensión──►  FavSync.app (Mac, 127.0.0.1:
 
 ## Requisitos
 
-- macOS 14 o posterior y Xcode (o sus herramientas de línea de comandos, con Swift 6).
+- macOS 26 (Tahoe) o posterior y Xcode 26 o posterior.
 - Para la web, opcional: un equipo con Docker y Docker Compose.
 - Solo para modificar la extensión de Firefox: Node.js y una cuenta de addons.mozilla.org.
 
@@ -21,7 +21,9 @@ Chrome / Edge / Firefox  ──extensión──►  FavSync.app (Mac, 127.0.0.1:
     ./scripts/build-app.sh --install
 
 **Permiso necesario:** activa FavSync en Ajustes → Privacidad y seguridad → Acceso total al disco y vuelve a abrirla;
-sin él macOS no deja leer los perfiles. La app va con firma local, así que tras recompilar puede que haya que activarlo otra vez.
+sin él macOS no deja leer los perfiles. Con firma local, al recompilar macOS retira el permiso. Para evitarlo, crea en Acceso a Llaveros un certificado
+autofirmado de «Firma de código» llamado `FavSync` (Asistente para Certificados → Crear un certificado);
+`build-app.sh` lo usa si existe.
 
 El asistente guía por: grupos y perfiles → copia de seguridad → servidor → extensiones → inicio automático.
 
@@ -57,6 +59,10 @@ El «Menú de marcadores» de Firefox aparece en Chrome y Edge como una carpeta 
 
     rsync -a --exclude data --exclude tests --exclude __pycache__ server/ usuario@tu-servidor:fav-sync/
     ssh usuario@tu-servidor 'cd fav-sync && mkdir -p data && docker compose up -d --build'
+
+La web tiene colecciones en árbol, vistas de lista, tarjetas y compacta, búsqueda (`/`) y arrastrar y soltar para
+mover o reordenar. Los iconos los descarga el propio servidor de cada sitio guardado (sin servicios de terceros)
+y los cachea en `data/icons`.
 
 Datos en `fav-sync/data`; guarda las 50 versiones anteriores de cada grupo en `data/history`.
 Va por HTTP y está pensado solo para la red local o la VPN: no lo publiques en internet tal cual.

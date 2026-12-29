@@ -19,7 +19,7 @@ final class LocalProfilesTests: XCTestCase {
         }
         for kind in BrowserKind.allCases {
             let mine = found.filter { $0.browser == kind }
-            print("LOCAL \(kind.displayName): \(mine.count) perfiles, \(mine.reduce(0) { $0 + $1.count }) marcadores")
+            print("LOCAL \(kind.displayName): \(mine.count) perfiles, \(mine.reduce(0) { $0 + ($1.count ?? 0) }) marcadores")
         }
     }
 }

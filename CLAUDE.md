@@ -11,7 +11,8 @@ usuarios, correos ni claves; lo particular de cada instalación va en `CLAUDE.lo
 - `Hub.swift`: coordina grupos, extensiones y servidor. `Bridge.swift`: WebSocket en `127.0.0.1:47613`.
 - `Browsers.swift`: lee los perfiles. La app **nunca** escribe en ellos; solo la extensión, por la API de marcadores.
 - `extension/`: cliente mínimo. Manda el árbol y aplica órdenes. Un manifiesto para Chromium y otro para Firefox.
-- `server/`: FastAPI. No fusiona; guarda cada grupo con número de revisión (409 si está atrasado).
+- `server/`: FastAPI. No fusiona; guarda cada grupo con número de revisión (409 si está atrasado). La web es JS sin
+  dependencias (CSP `default-src 'self'`). `/api/icon` solo pide sitios que ya están en los marcadores.
 
 ## Comandos
 
@@ -19,6 +20,8 @@ usuarios, correos ni claves; lo particular de cada instalación va en `CLAUDE.lo
     ./scripts/build-app.sh [--install]
     cd server && python -m pytest
     PYTHON=… NODE_PATH=… node e2e/run.mjs  # necesita la app cerrada (usa el puerto 47613)
+
+- Interfaz: macOS 26 con Liquid Glass (`Theme.swift`, `Views.swift`). Icono por capas en `assets/AppIcon.icon`.
 
 ## Invariantes que no hay que romper
 
@@ -30,7 +33,8 @@ usuarios, correos ni claves; lo particular de cada instalación va en `CLAUDE.lo
 ## Trampas conocidas
 
 - macOS bloquea la lectura de perfiles sin Acceso total al disco (la terminal puede tenerlo y la app no).
-- La firma es ad-hoc: recompilar puede obligar a volver a dar el permiso.
+- `build-app.sh` firma con el certificado `FavSync` del llavero si existe. Sin él la firma es ad-hoc y al recompilar
+  se pierde el permiso (hay que quitar la app de la lista y volver a añadirla).
 - Mozilla no firma dos veces la misma versión: subir `version` en `manifest.firefox.json`.
 - La app descarga el `.xpi` de la última versión de GitHub: al cambiar la extensión hay que firmarla y publicar una
   versión nueva con el fichero llamado exactamente `favsync-firefox.xpi` (toda versión posterior debe incluirlo).
@@ -38,5 +42,4 @@ usuarios, correos ni claves; lo particular de cada instalación va en `CLAUDE.lo
 ## Sin probar o pendiente
 
 - Extensión en Firefox y Edge con navegadores reales (la prueba e2e usa Chromium).
-- Revisar en pantalla el asistente y las pestañas de la app.
-- La app no tiene icono propio.
+- Revisar en pantalla el modo oscuro y las secciones Copias y Perfiles de la ventana principal.

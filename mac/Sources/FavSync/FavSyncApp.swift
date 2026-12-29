@@ -9,6 +9,7 @@ final class AppModel: ObservableObject {
     let storage = Storage()
     private(set) var hub: Hub?
     @Published var config = AppConfig()
+    @Published var page = Page.status
     @Published var status = HubStatus()
     @Published var detected: [DetectedProfile] = []
     @Published var startupError: String?
@@ -30,6 +31,7 @@ final class AppModel: ObservableObject {
             try hub.start()
             self.hub = hub
             try exportExtensions()
+            scan()
         } catch {
             startupError = error.localizedDescription
         }
@@ -104,8 +106,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if window == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: RootView(model: .shared)))
             window.title = "FavSync"
-            window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
-            window.setContentSize(NSSize(width: 780, height: 600))
+            window.styleMask = [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView]
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            // La barra unificada da las esquinas amplias y la barra lateral de cristal.
+            window.toolbar = NSToolbar()
+            window.toolbarStyle = .unified
+            window.setContentSize(NSSize(width: 940, height: 700))
+            window.contentMinSize = NSSize(width: 760, height: 560)
             window.isReleasedWhenClosed = false
             window.center()
             self.window = window

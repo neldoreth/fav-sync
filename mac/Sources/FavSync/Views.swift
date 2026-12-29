@@ -3,27 +3,102 @@ import FavSyncCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum Page: String, CaseIterable, Identifiable {
+    case status, profiles, extensions, backup, server
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .status: "Resumen"
+        case .profiles: "Perfiles"
+        case .extensions: "Extensiones"
+        case .backup: "Copias"
+        case .server: "Servidor"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .status: "arrow.triangle.2.circlepath"
+        case .profiles: "person.2"
+        case .extensions: "puzzlepiece.extension"
+        case .backup: "clock.arrow.circlepath"
+        case .server: "server.rack"
+        }
+    }
+
+    @MainActor @ViewBuilder
+    func content(_ model: AppModel) -> some View {
+        switch self {
+        case .status: StatusView(model: model)
+        case .profiles: ProfilesView(model: model)
+        case .extensions: ExtensionsView(model: model)
+        case .backup: BackupView(model: model)
+        case .server: ServerView(model: model)
+        }
+    }
+}
+
 struct RootView: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
         if let error = model.startupError {
-            VStack(spacing: 12) {
-                Text("FavSync no ha podido arrancar").font(.title2)
-                Text(error).textSelection(.enabled)
+            VStack(spacing: 14) {
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 40)).foregroundStyle(.orange)
+                Text("FavSync no ha podido arrancar").font(.title2.bold())
+                Text(error).textSelection(.enabled).multilineTextAlignment(.center)
             }
-            .padding(40)
+            .padding(30)
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            .padding(30)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Backdrop())
         } else if model.config.setupDone {
-            TabView {
-                StatusView(model: model).tabItem { Text("Estado") }
-                ProfilesView(model: model).tabItem { Text("Perfiles") }
-                ExtensionsView(model: model).tabItem { Text("Extensiones") }
-                BackupView(model: model).tabItem { Text("Copias") }
-                ServerView(model: model).tabItem { Text("Servidor") }
-            }
-            .padding()
+            MainView(model: model)
         } else {
             Wizard(model: model)
+        }
+    }
+}
+
+struct MainView: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        NavigationSplitView {
+            List(Page.allCases, selection: Binding(get: { model.page }, set: { model.page = $0 ?? .status })) { item in
+                Label(item.title, systemImage: item.symbol)
+                    .badge(item == .status ? model.status.pending.count : 0)
+                    .padding(.vertical, 3)
+                    .tag(item)
+            }
+            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 240)
+            .safeAreaInset(edge: .bottom) {
+                HStack(spacing: 10) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("FavSync").font(.subheadline.bold())
+                        Text(model.config.paused ? "En pausa" : "\(model.status.connected.count) conectados")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(12)
+            }
+        } detail: {
+            ScrollView {
+                GlassEffectContainer(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(model.page.title).font(.largeTitle.bold())
+                        model.page.content(model)
+                    }
+                    .frame(maxWidth: 720, alignment: .leading)
+                    .padding(24)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .background(Backdrop())
         }
     }
 }
@@ -31,45 +106,187 @@ struct RootView: View {
 struct Wizard: View {
     @ObservedObject var model: AppModel
     @State private var step = 0
-    private let titles = ["Elige navegadores y perfiles", "Copia de seguridad", "Servidor web",
-                          "Instala la extensión", "Todo listo"]
+    private let steps: [(title: String, subtitle: String, page: Page?)] = [
+        ("Elige navegadores y perfiles", "Crea grupos y decide qué perfiles comparten marcadores.", .profiles),
+        ("Copia de seguridad", "Antes de sincronizar, guarda cómo están ahora.", .backup),
+        ("Servidor web", "Para verlos y editarlos desde cualquier equipo de tu red.", .server),
+        ("Instala la extensión", "Es lo que permite sincronizar con el navegador abierto.", .extensions),
+        ("Todo listo", "FavSync se encarga a partir de ahora.", nil),
+    ]
+
+    private var blocked: Bool { step == 0 && model.config.groups.allSatisfy { $0.profiles.isEmpty } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Paso \(step + 1) de \(titles.count)").foregroundStyle(.secondary)
-            Text(titles[step]).font(.largeTitle.bold())
-            Group {
-                switch step {
-                case 0: ProfilesView(model: model)
-                case 1: BackupView(model: model)
-                case 2: ServerView(model: model)
-                case 3: ExtensionsView(model: model)
-                default: finish
+        ScrollView {
+            GlassEffectContainer(spacing: 8) {
+                VStack(spacing: 18) {
+                    header
+                    if let page = steps[step].page { page.content(model) } else { finish }
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            HStack {
-                if step > 0 { Button("Atrás") { step -= 1 } }
-                Spacer()
-                if step < titles.count - 1 {
-                    Button("Continuar") { step += 1 }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(step == 0 && model.config.groups.allSatisfy { $0.profiles.isEmpty })
-                } else {
-                    Button("Terminar") { model.update { $0.setupDone = true } }.keyboardShortcut(.defaultAction)
-                }
+                .frame(maxWidth: 720)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
             }
         }
-        .padding(24)
+        .id(step) // cada paso empieza arriba
+        .scrollEdgeEffectStyle(.soft, for: .all)
+        .safeAreaInset(edge: .bottom) { bar }
+        .background(Backdrop())
+    }
+
+    private var header: some View {
+        VStack(spacing: 8) {
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72)
+            Text(steps[step].title).font(.largeTitle.bold()).multilineTextAlignment(.center)
+            Text(steps[step].subtitle).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .padding(.bottom, 4)
+    }
+
+    private var bar: some View {
+        HStack {
+            Button("Atrás") { withAnimation { step -= 1 } }
+                .buttonStyle(.glass)
+                .opacity(step > 0 ? 1 : 0)
+                .disabled(step == 0)
+            Spacer()
+            HStack(spacing: 7) {
+                ForEach(steps.indices, id: \.self) { index in
+                    Capsule()
+                        .fill(index == step ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
+                        .frame(width: index == step ? 22 : 7, height: 7)
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Paso \(step + 1) de \(steps.count)")
+            Spacer()
+            Button(step == steps.count - 1 ? "Terminar" : "Continuar") {
+                if step == steps.count - 1 {
+                    model.update { $0.setupDone = true }
+                } else {
+                    withAnimation { step += 1 }
+                }
+            }
+            .buttonStyle(.glassProminent)
+            .keyboardShortcut(.defaultAction)
+            .disabled(blocked)
+        }
+        .controlSize(.large)
+        .padding(10)
+        .glassEffect(.regular, in: .capsule)
+        .frame(maxWidth: 720)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
     }
 
     private var finish: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("FavSync queda en la barra de menús y sincroniza en cuanto añades, cambias o borras un marcador.")
+        VStack(alignment: .leading, spacing: 14) {
+            CardTitle(title: "En la barra de menús", symbol: "menubar.rectangle")
+            Text("Sincroniza en cuanto añades, cambias o borras un marcador.")
             Toggle("Abrir FavSync al iniciar sesión", isOn: Binding(get: { model.loginItem }, set: { model.loginItem = $0 }))
+                .toggleStyle(.switch)
             if let message = model.message { Text(message).foregroundStyle(.orange) }
         }
+        .card()
         .onAppear { if !model.loginItem { model.loginItem = true } }
+    }
+}
+
+struct StatusView: View {
+    @ObservedObject var model: AppModel
+
+    private var profiles: [ProfileConfig] { model.config.groups.flatMap(\.profiles) }
+    private var connected: Int { profiles.filter { model.status.connected.contains($0.id) }.count }
+
+    private var headline: (text: String, symbol: String, color: Color) {
+        if model.config.paused { return ("Sincronización en pausa", "pause.circle.fill", .orange) }
+        if !model.status.pending.isEmpty { return ("Necesita tu confirmación", "exclamationmark.triangle.fill", .orange) }
+        if model.status.error != nil { return ("Hay un problema", "xmark.octagon.fill", .red) }
+        if connected == 0 { return ("Esperando a los navegadores", "hourglass.circle.fill", .blue) }
+        return ("Todo sincronizado", "checkmark.circle.fill", .green)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                Image(systemName: headline.symbol)
+                    .font(.system(size: 36))
+                    .foregroundStyle(headline.color)
+                    .contentTransition(.symbolEffect(.replace))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(headline.text).font(.title2.bold())
+                    Text(model.status.error ?? "\(connected) de \(profiles.count) perfiles conectados")
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                Spacer()
+                Button(model.config.paused ? "Reanudar" : "Pausar") { model.update { $0.paused.toggle() } }
+                    .buttonStyle(.glass)
+                Button { model.hub?.syncNow() } label: { Label("Sincronizar", systemImage: "arrow.clockwise") }
+                    .buttonStyle(.glassProminent)
+            }
+            .card(tint: headline.color)
+
+            ForEach(model.status.pending) { pending in
+                VStack(alignment: .leading, spacing: 10) {
+                    CardTitle(title: "Borrado retenido", symbol: "exclamationmark.shield")
+                    Text("\(pending.source) ha borrado \(pending.count) elementos. No se ha propagado.")
+                    HStack {
+                        Button("Restaurarlos") { model.hub?.resolve(pending, apply: false) }
+                            .buttonStyle(.glassProminent)
+                        Button("Borrar en todos", role: .destructive) { model.hub?.resolve(pending, apply: true) }
+                            .buttonStyle(.glass)
+                    }
+                }
+                .card(tint: .orange)
+            }
+
+            ForEach(model.config.groups) { group in
+                VStack(alignment: .leading, spacing: 12) {
+                    CardTitle(title: group.name, symbol: "folder",
+                              detail: "\(model.status.counts[group.id] ?? 0) marcadores")
+                    ForEach(group.profiles) { profile in
+                        HStack(spacing: 12) {
+                            BrowserIcon(kind: profile.browser)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(profile.name)
+                                if let date = model.status.lastSync[profile.id] {
+                                    Text("Sincronizado a las \(date.formatted(date: .omitted, time: .standard))")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                } else {
+                                    Text(profile.browser.displayName).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            if model.status.connected.contains(profile.id) {
+                                StatusPill(text: "Conectado", color: .green)
+                            } else {
+                                StatusPill(text: "Sin conectar", color: .gray)
+                                Button("Cómo conectarlo") { model.page = .extensions }.buttonStyle(.glass)
+                            }
+                        }
+                    }
+                    if group.profiles.isEmpty { Text("Sin perfiles").foregroundStyle(.secondary) }
+                }
+                .card()
+            }
+
+            if !model.status.events.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    CardTitle(title: "Actividad", symbol: "list.bullet")
+                    ForEach(Array(model.status.events.prefix(8).enumerated()), id: \.offset) { _, event in
+                        Text(event).font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                .card()
+            }
+
+            Toggle("Abrir FavSync al iniciar sesión", isOn: Binding(get: { model.loginItem }, set: { model.loginItem = $0 }))
+                .toggleStyle(.switch)
+                .padding(.horizontal, 6)
+            if let message = model.message { Text(message).foregroundStyle(.orange) }
+        }
     }
 }
 
@@ -78,63 +295,110 @@ struct ProfilesView: View {
     @State private var newGroup = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Los perfiles del mismo grupo comparten marcadores. Los de grupos distintos no se mezclan.")
-                .foregroundStyle(.secondary)
-            HStack {
-                TextField("Nombre del grupo (p. ej. Personal, Trabajo)", text: $newGroup).onSubmit(add)
-                Button("Crear grupo", action: add).disabled(newGroup.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button("Volver a buscar") { model.scan() }
-            }
-            if !model.config.groups.isEmpty {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                CardTitle(title: "Grupos", symbol: "folder.badge.plus")
+                Text("Los perfiles del mismo grupo comparten marcadores. Los de grupos distintos no se mezclan.")
+                    .font(.callout).foregroundStyle(.secondary)
                 HStack {
-                    ForEach(model.config.groups) { group in
-                        HStack(spacing: 4) {
-                            Text("\(group.name) (\(group.profiles.count))")
-                            if group.profiles.isEmpty {
-                                Button { model.update { $0.groups.removeAll { $0.id == group.id } } } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                }.buttonStyle(.borderless)
-                            }
+                    TextField("Nombre del grupo", text: $newGroup, prompt: Text("Personal, Trabajo…"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(add)
+                    Button("Crear grupo", action: add)
+                        .buttonStyle(.glassProminent)
+                        .disabled(newGroup.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                if !model.config.groups.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(model.config.groups) { group in chip(group) }
                         }
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(.quaternary, in: Capsule())
                     }
                 }
             }
-            if model.scanning { ProgressView("Buscando perfiles…").controlSize(.small) }
+            .card()
+
             if !model.scanProblems.isEmpty {
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("macOS no deja leer los datos de los navegadores:").bold()
-                        ForEach(model.scanProblems, id: \.self) { Text($0).textSelection(.enabled) }
-                        Text("Activa FavSync en Ajustes → Privacidad y seguridad → Acceso total al disco, y vuelve a abrir la app.")
-                        Button("Abrir Acceso total al disco") {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 8) {
+                    CardTitle(title: "macOS no deja leer los navegadores", symbol: "lock.shield")
+                    ForEach(model.scanProblems, id: \.self) { Text($0).font(.callout).textSelection(.enabled) }
+                    Text("Activa FavSync en Ajustes → Privacidad y seguridad → Acceso total al disco, y vuelve a abrir la app.")
+                    Button("Abrir Acceso total al disco") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
+                    }
+                    .buttonStyle(.glassProminent)
                 }
+                .card(tint: .orange)
             }
-            List {
-                ForEach(BrowserKind.allCases, id: \.self) { kind in
-                    Section(kind.displayName) {
-                        ForEach(model.detected.filter { $0.browser == kind }) { profile in
+
+            ForEach(BrowserKind.allCases, id: \.self) { kind in
+                let found = rows(kind)
+                if !found.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 10) {
+                            BrowserIcon(kind: kind)
+                            Text(kind.displayName).font(.headline)
+                            Spacer()
+                            Text("\(found.count) perfiles").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        ForEach(found) { profile in
+                            Divider()
                             HStack {
-                                Text(profile.name)
-                                Text("\(profile.count) marcadores").foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(profile.name)
+                                    Text([profile.count.map { "\($0) marcadores" } ?? "Ahora no se puede leer", profile.account]
+                                        .compactMap { $0 }.joined(separator: " · "))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                                 Spacer()
-                                Picker("", selection: selection(profile)) {
+                                Picker("Grupo de \(profile.name)", selection: selection(profile)) {
                                     Text("No sincronizar").tag("")
                                     ForEach(model.config.groups) { Text($0.name).tag($0.id) }
                                 }
-                                .frame(width: 200)
+                                .labelsHidden()
+                                .fixedSize()
                             }
                         }
                     }
+                    .card()
                 }
+            }
+
+            HStack {
+                if model.scanning { ProgressView("Buscando perfiles…").controlSize(.small) }
+                Spacer()
+                Button { model.scan() } label: { Label("Volver a buscar", systemImage: "magnifyingglass") }
+                    .buttonStyle(.glass)
             }
         }
         .onAppear { model.scan() }
+    }
+
+    /// Los detectados más los asignados que no se han podido leer, para poder quitarlos siempre.
+    private func rows(_ kind: BrowserKind) -> [DetectedProfile] {
+        let detected = model.detected.filter { $0.browser == kind }
+        let missing = model.config.groups.flatMap(\.profiles)
+            .filter { profile in profile.browser == kind && !detected.contains { $0.path == profile.path } }
+            .map { DetectedProfile(browser: kind, name: $0.name, path: $0.path, count: nil) }
+        return detected + missing
+    }
+
+    private func chip(_ group: GroupConfig) -> some View {
+        HStack(spacing: 6) {
+            Text(group.name).fontWeight(.medium)
+            Text("\(group.profiles.count)").foregroundStyle(.secondary)
+            if group.profiles.isEmpty {
+                Button { model.update { $0.groups.removeAll { $0.id == group.id } } } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Borrar el grupo \(group.name)")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.tint.opacity(0.14), in: Capsule())
     }
 
     private func add() {
@@ -163,52 +427,143 @@ struct ProfilesView: View {
 
 struct ExtensionsView: View {
     @ObservedObject var model: AppModel
+    /// Perfil desplegado; `nil` = el primero sin conectar.
+    @State private var opened: String?
+    @State private var copied: String?
     @State private var downloading = false
     @State private var downloadError: String?
 
+    private var profiles: [(group: GroupConfig, profile: ProfileConfig)] {
+        model.config.groups.flatMap { group in group.profiles.map { (group, $0) } }
+    }
+
+    private var current: String? {
+        opened ?? profiles.first { !model.status.connected.contains($0.profile.id) }?.profile.id
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                GroupBox("Chrome y Edge (una vez por perfil)") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("1. En la ventana de ese perfil abre chrome://extensions o edge://extensions.")
-                        Text("2. Activa «Modo de desarrollador» y pulsa «Cargar descomprimida».")
-                        Text("3. Elige la carpeta «chromium», abre la extensión FavSync y pega el código del perfil.")
-                        Button("Mostrar carpeta «chromium»") { reveal("chromium") }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }
-                GroupBox("Firefox") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("1. Descarga la extensión, ya firmada por Mozilla.")
-                        Text("2. En cada perfil abre about:addons → ⚙ → «Instalar complemento desde archivo».")
-                        Text("3. Elige el .xpi, abre la extensión FavSync y pega el código del perfil.")
-                        HStack {
-                            Button("Descargar extensión de Firefox", action: downloadFirefox).disabled(downloading)
-                            if downloading { ProgressView().controlSize(.small) }
-                        }
-                        if let downloadError { Text(downloadError).foregroundStyle(.red) }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }
-                ForEach(model.config.groups) { group in
-                    GroupBox(group.name) {
-                        ForEach(group.profiles) { profile in
-                            HStack {
-                                Circle().fill(model.status.connected.contains(profile.id) ? .green : .gray)
-                                    .frame(width: 9, height: 9)
-                                Text("\(profile.browser.displayName) · \(profile.name)")
-                                Spacer()
-                                Text(model.status.connected.contains(profile.id) ? "Conectado" : "Sin conectar")
-                                    .foregroundStyle(.secondary)
-                                Button("Copiar código") {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(profile.code, forType: .string)
-                                }
-                            }
-                        }
-                    }
-                }
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                CardTitle(title: "Conecta cada perfil, uno a uno", symbol: "info.circle",
+                          detail: "\(profiles.filter { model.status.connected.contains($0.profile.id) }.count) de \(profiles.count) conectados")
+                Text("Cada perfil necesita tener la extensión instalada y **su propio código**. Hasta que pegues el código y pulses **Guardar** dentro de la extensión, el perfil no se conecta.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .card(tint: .blue)
+
+            ForEach(profiles, id: \.profile.id) { entry in
+                profileCard(entry.group, entry.profile)
+            }
+            if profiles.isEmpty {
+                Text("Primero asigna perfiles a un grupo en «Perfiles».").card()
             }
         }
+    }
+
+    private func profileCard(_ group: GroupConfig, _ profile: ProfileConfig) -> some View {
+        let connected = model.status.connected.contains(profile.id)
+        let open = current == profile.id
+        return VStack(alignment: .leading, spacing: 16) {
+            Button {
+                withAnimation { opened = open ? "" : profile.id }
+            } label: {
+                HStack(spacing: 12) {
+                    BrowserIcon(kind: profile.browser)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(profile.browser.displayName) · perfil «\(profile.name)»").font(.headline)
+                        Text("Grupo \(group.name)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    StatusPill(text: connected ? "Conectado" : "Sin conectar", color: connected ? .green : .orange)
+                    Image(systemName: "chevron.down")
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                        .foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if open {
+                Divider()
+                if connected {
+                    Label("Listo. Este perfil ya se sincroniza.", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                }
+                if profile.browser == .firefox { firefoxSteps(profile) } else { chromiumSteps(profile) }
+            }
+        }
+        .card()
+    }
+
+    private func chromiumSteps(_ profile: ProfileConfig) -> some View {
+        let address = profile.browser == .edge ? "edge://extensions" : "chrome://extensions"
+        let folder = model.extensionsFolder.appendingPathComponent("chromium").path
+        return VStack(alignment: .leading, spacing: 16) {
+            step(1, "Abre la página de extensiones",
+                 "En una ventana de \(profile.browser.displayName) con el perfil «\(profile.name)», pega \(address) en la barra de direcciones.") {
+                copyButton("Copiar dirección", address, "address-\(profile.id)")
+            }
+            step(2, "Carga la extensión",
+                 "Activa «Modo de desarrollador» y pulsa «Cargar descomprimida». En la ventana que se abre pulsa ⇧⌘G, pega la ruta, pulsa Intro y acepta. No copies la carpeta a otro sitio: dejaría de actualizarse.") {
+                copyButton("Copiar ruta de la carpeta", folder, "folder-\(profile.id)")
+            }
+            codeStep(profile, icon: "Pulsa el icono de la pieza de puzle, arriba a la derecha, y elige FavSync.")
+        }
+    }
+
+    private func firefoxSteps(_ profile: ProfileConfig) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            step(1, "Descarga la extensión", "Viene firmada por Mozilla. Con una descarga vale para todos los perfiles.") {
+                Button(action: downloadFirefox) { Label("Descargar extensión", systemImage: "arrow.down.circle") }
+                    .buttonStyle(.glass)
+                    .disabled(downloading)
+                if downloading { ProgressView().controlSize(.small) }
+            }
+            if let downloadError { Text(downloadError).foregroundStyle(.red) }
+            step(2, "Instálala en el perfil",
+                 "En Firefox, con el perfil «\(profile.name)», abre about:addons, pulsa ⚙ → «Instalar complemento desde archivo» y elige el .xpi descargado.") {
+                copyButton("Copiar dirección", "about:addons", "address-\(profile.id)")
+            }
+            codeStep(profile, icon: "Pulsa el icono de la pieza de puzle y elige FavSync.")
+        }
+    }
+
+    @ViewBuilder
+    private func codeStep(_ profile: ProfileConfig, icon: String) -> some View {
+        step(3, "Pega el código y pulsa «Guardar»",
+             "\(icon) Pega el código con ⌘V y pulsa el botón «Guardar». El código es solo para este perfil.") {
+            copyButton("Copiar código", profile.code, "code-\(profile.id)", prominent: true)
+        }
+        Text("Sabrás que ha funcionado porque la extensión dirá «Conectado: \(profile.name)» y aquí aparecerá en verde.")
+            .font(.callout).foregroundStyle(.secondary)
+    }
+
+    private func step(_ number: Int, _ title: String, _ detail: String,
+                      @ViewBuilder actions: () -> some View) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(number)")
+                .font(.callout.bold())
+                .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(.tint, in: Circle())
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.headline)
+                Text(detail).fixedSize(horizontal: false, vertical: true)
+                HStack { actions() }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func copyButton(_ title: String, _ value: String, _ key: String, prominent: Bool = false) -> some View {
+        let button = Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(value, forType: .string)
+            copied = key
+        } label: {
+            Label(copied == key ? "Copiado" : title, systemImage: copied == key ? "checkmark" : "doc.on.doc")
+        }
+        if prominent { button.buttonStyle(.glassProminent) } else { button.buttonStyle(.glass) }
     }
 
     private func downloadFirefox() {
@@ -224,59 +579,6 @@ struct ExtensionsView: View {
             downloading = false
         }
     }
-
-    private func reveal(_ flavor: String) {
-        NSWorkspace.shared.activateFileViewerSelecting(
-            [model.extensionsFolder.appendingPathComponent(flavor).appendingPathComponent("manifest.json")])
-    }
-}
-
-struct StatusView: View {
-    @ObservedObject var model: AppModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let error = model.status.error { Text(error).foregroundStyle(.red) }
-            ForEach(model.status.pending) { pending in
-                GroupBox {
-                    HStack {
-                        Text("\(pending.source) ha borrado \(pending.count) elementos. No se ha propagado.")
-                        Spacer()
-                        Button("Restaurarlos") { model.hub?.resolve(pending, apply: false) }
-                        Button("Borrar en todos", role: .destructive) { model.hub?.resolve(pending, apply: true) }
-                    }
-                }
-            }
-            List {
-                ForEach(model.config.groups) { group in
-                    Section("\(group.name) — \(model.status.counts[group.id] ?? 0) marcadores") {
-                        ForEach(group.profiles) { profile in
-                            HStack {
-                                Circle().fill(model.status.connected.contains(profile.id) ? .green : .gray)
-                                    .frame(width: 9, height: 9)
-                                Text("\(profile.browser.displayName) · \(profile.name)")
-                                Spacer()
-                                if let date = model.status.lastSync[profile.id] {
-                                    Text("Sincronizado \(date.formatted(date: .omitted, time: .standard))")
-                                        .foregroundStyle(.secondary)
-                                } else {
-                                    Text("Pendiente de la extensión o del navegador").foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                }
-                Section("Actividad") {
-                    ForEach(model.status.events, id: \.self) { Text($0) }
-                }
-            }
-            HStack {
-                Toggle("Abrir al iniciar sesión", isOn: Binding(get: { model.loginItem }, set: { model.loginItem = $0 }))
-                Spacer()
-                Button("Sincronizar ahora") { model.hub?.syncNow() }
-            }
-        }
-    }
 }
 
 struct BackupView: View {
@@ -290,39 +592,46 @@ struct BackupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            GroupBox("Hacer copia") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Guarda los marcadores de los perfiles elegidos, en JSON (para FavSync) y HTML (para cualquier navegador).")
-                    HStack {
-                        Button("Hacer copia ahora") { save(nil) }
-                        Button("Guardar en otra carpeta…") {
-                            let panel = NSOpenPanel()
-                            panel.canChooseDirectories = true
-                            panel.canChooseFiles = false
-                            panel.canCreateDirectories = true
-                            if panel.runModal() == .OK { save(panel.url) }
-                        }
-                        Button("Ver copias") { NSWorkspace.shared.open(model.storage.url("Copias")) }
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 12) {
+                CardTitle(title: "Hacer copia", symbol: "externaldrive.badge.plus")
+                Text("Guarda los marcadores de los perfiles elegidos en JSON (para FavSync) y HTML (para cualquier navegador).")
+                    .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Button("Hacer copia ahora") { save(nil) }.buttonStyle(.glassProminent)
+                    Button("En otra carpeta…") {
+                        let panel = NSOpenPanel()
+                        panel.canChooseDirectories = true
+                        panel.canChooseFiles = false
+                        panel.canCreateDirectories = true
+                        if panel.runModal() == .OK { save(panel.url) }
+                    }.buttonStyle(.glass)
+                    Spacer()
+                    Button("Ver copias") { NSWorkspace.shared.open(model.storage.url("Copias")) }.buttonStyle(.glass)
+                }
             }
-            GroupBox("Importar desde una copia") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Button("Elegir marcadores.json…", action: choose)
-                    if let backup {
-                        Picker("Qué importar", selection: $source) {
-                            ForEach(backup.sources) { Text($0.name).tag($0.name) }
-                        }
-                        Picker("En el grupo", selection: $group) {
-                            ForEach(model.config.groups) { Text($0.name).tag($0.id) }
-                        }
-                        Toggle("Sustituir lo que haya (si no, solo se añade lo que falte)", isOn: $replace)
-                        Button("Importar") { if replace { confirm = true } else { restore() } }
-                            .disabled(source.isEmpty || group.isEmpty)
+            .card()
+
+            VStack(alignment: .leading, spacing: 12) {
+                CardTitle(title: "Importar desde una copia", symbol: "square.and.arrow.down")
+                Button("Elegir marcadores.json…", action: choose).buttonStyle(.glass)
+                if let backup {
+                    Picker("Qué importar", selection: $source) {
+                        ForEach(backup.sources) { Text($0.name).tag($0.name) }
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                    Picker("En el grupo", selection: $group) {
+                        ForEach(model.config.groups) { Text($0.name).tag($0.id) }
+                    }
+                    Toggle("Sustituir lo que haya (si no, solo se añade lo que falte)", isOn: $replace)
+                    Button("Importar") { if replace { confirm = true } else { restore() } }
+                        .buttonStyle(.glassProminent)
+                        .disabled(source.isEmpty || group.isEmpty)
+                }
             }
-            if let message { Text(message).textSelection(.enabled) }
+            .card()
+
+            if let message {
+                Text(message).textSelection(.enabled).card(tint: .blue)
+            }
         }
         .confirmationDialog("Los marcadores del grupo se sustituirán en todos sus navegadores y en la web.",
                             isPresented: $confirm) {
@@ -372,30 +681,55 @@ struct ServerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Opcional. La web guarda una copia de cada grupo y permite editarlos desde cualquier equipo de tu red.")
             if let server = model.config.server {
-                Text("Conectado a \(server.url)")
-                switch model.status.serverOK {
-                case true: Text("Sincronizando").foregroundStyle(.green)
-                case false: Text(model.status.error ?? "Sin conexión").foregroundStyle(.red)
-                default: Text("Comprobando…").foregroundStyle(.secondary)
+                HStack {
+                    CardTitle(title: server.url, symbol: "server.rack")
+                    switch model.status.serverOK {
+                    case true: StatusPill(text: "Sincronizando", color: .green)
+                    case false: StatusPill(text: "Sin conexión", color: .red)
+                    default: StatusPill(text: "Comprobando…", color: .gray)
+                    }
+                }
+                if model.status.serverOK == false, let error = model.status.error {
+                    Text(error).foregroundStyle(.red)
                 }
                 HStack {
-                    Button("Abrir la web") { if let link = URL(string: server.url) { NSWorkspace.shared.open(link) } }
-                    Button("Desconectar") { model.update { $0.server = nil } }
+                    Button { if let link = URL(string: server.url) { NSWorkspace.shared.open(link) } } label: {
+                        Label("Abrir la web", systemImage: "safari")
+                    }
+                    .buttonStyle(.glassProminent)
+                    Button("Desconectar") { model.update { $0.server = nil } }.buttonStyle(.glass)
                 }
             } else {
-                Form {
-                    TextField("Dirección", text: $url, prompt: Text("http://tu-servidor:8710"))
-                    TextField("Usuario", text: $user)
-                    SecureField("Contraseña (mínimo 8 caracteres)", text: $password)
+                CardTitle(title: "Conectar con tu servidor", symbol: "server.rack", detail: "Opcional")
+                Grid(alignment: .leading, verticalSpacing: 10) {
+                    GridRow {
+                        Text("Dirección")
+                        TextField("Dirección", text: $url, prompt: Text("http://tu-servidor:8710"))
+                    }
+                    GridRow {
+                        Text("Usuario")
+                        TextField("Usuario", text: $user, prompt: Text(""))
+                    }
+                    GridRow {
+                        Text("Contraseña")
+                        SecureField("Contraseña", text: $password, prompt: Text("Mínimo 8 caracteres"))
+                    }
                 }
-                .frame(maxWidth: 460)
-                Text("La primera vez, este usuario y contraseña se crean en el servidor.").foregroundStyle(.secondary)
-                Button("Conectar", action: connect).disabled(busy || user.isEmpty || password.count < 8)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                Text("La primera vez, este usuario y contraseña se crean en el servidor.")
+                    .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Button("Conectar", action: connect)
+                        .buttonStyle(.glassProminent)
+                        .disabled(busy || url.isEmpty || user.isEmpty || password.count < 8)
+                    if busy { ProgressView().controlSize(.small) }
+                }
             }
             if let message { Text(message).foregroundStyle(.red) }
         }
+        .card()
     }
 
     private func connect() {

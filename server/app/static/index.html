@@ -4,43 +4,72 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FavSync</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <form id="login" hidden>
-    <h1>FavSync</h1>
-    <p id="login-help"></p>
-    <input name="user" placeholder="Usuario" autocomplete="username" required>
-    <input name="password" type="password" placeholder="Contraseña" autocomplete="current-password" minlength="8" required>
-    <button id="login-button">Entrar</button>
-    <p id="login-error" class="error"></p>
-  </form>
-
-  <main id="main" hidden>
-    <header>
+  <div id="login" hidden>
+    <form>
+      <img src="/static/icon.svg" alt="" width="64" height="64">
       <h1>FavSync</h1>
-      <input id="search" type="search" placeholder="Buscar marcadores">
-      <button id="logout" class="link">Salir</button>
-    </header>
-    <nav id="groups"></nav>
-    <div id="toolbar">
-      <span id="summary"></span>
-      <a id="export" class="button">Exportar HTML</a>
-      <button id="delete-group" class="danger">Borrar grupo del servidor</button>
-    </div>
-    <p id="error" class="error"></p>
-    <div id="tree"></div>
-  </main>
+      <p id="login-help"></p>
+      <input name="user" placeholder="Usuario" autocomplete="username" required>
+      <input name="password" type="password" placeholder="Contraseña" autocomplete="current-password" minlength="8" required>
+      <button id="login-button" class="primary">Entrar</button>
+      <p id="login-error" class="error"></p>
+    </form>
+  </div>
+
+  <div id="main" hidden>
+    <aside id="sidebar">
+      <div class="brand"><img src="/static/icon.svg" alt="" width="28" height="28"><span>FavSync</span></div>
+      <label class="group-picker"><span>Grupo</span><select id="groups"></select></label>
+      <nav id="nav"></nav>
+      <div class="side-actions">
+        <a id="export" data-icon="download">Exportar HTML</a>
+        <button id="delete-group" data-icon="trash">Borrar grupo</button>
+        <button id="logout" data-icon="logout">Salir</button>
+      </div>
+    </aside>
+    <div id="shade"></div>
+
+    <section id="content">
+      <header>
+        <button id="menu" class="icon-button" data-icon="menu" aria-label="Colecciones"></button>
+        <label class="search" data-icon="search">
+          <input id="search" type="search" placeholder="Buscar en todos los marcadores  ( / )">
+        </label>
+        <button id="add" class="primary" data-icon="plus">Añadir</button>
+      </header>
+      <div class="subheader">
+        <div>
+          <div id="crumbs"></div>
+          <h1 id="title"></h1>
+        </div>
+        <div class="tools">
+          <button id="add-folder" class="ghost" data-icon="folderPlus">Nueva carpeta</button>
+          <div id="views" role="group" aria-label="Vista">
+            <button data-view="list" data-icon="list" title="Lista"></button>
+            <button data-view="cards" data-icon="grid" title="Tarjetas"></button>
+            <button data-view="compact" data-icon="compact" title="Compacta"></button>
+          </div>
+        </div>
+      </div>
+      <p id="error" class="error"></p>
+      <div id="items"></div>
+    </section>
+  </div>
 
   <dialog id="editor">
     <form method="dialog">
       <h2 id="editor-title"></h2>
+      <div id="preview"></div>
       <label>Nombre <input name="title"></label>
       <label id="url-field">Dirección <input name="url"></label>
       <label>Carpeta <select name="parent"></select></label>
       <menu>
-        <button value="cancel" formnovalidate>Cancelar</button>
-        <button value="save">Guardar</button>
+        <button value="cancel" formnovalidate class="ghost">Cancelar</button>
+        <button value="save" class="primary">Guardar</button>
       </menu>
     </form>
   </dialog>

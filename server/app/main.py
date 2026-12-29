@@ -13,6 +13,8 @@ import re
 import secrets
 import threading
 import time
+import urllib.parse
+import urllib.request
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -324,6 +326,96 @@ def export(group_id: str):
     return HTMLResponse(document, headers={"Content-Disposition": 'attachment; filename="marcadores.html"'})
 
 
+# ---------- Iconos de los sitios ----------
+
+ICON_MAX = 300_000
+ICON_RETRY = 86400
+
+
+def origin_of(url: str) -> Optional[str]:
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return None
+    return f"{parts.scheme}://{parts.netloc.rsplit('@', 1)[-1]}"
+
+
+def bookmarked_origins() -> set:
+    found = set()
+    stack = [items for _, group in all_groups() for items in group["tree"].values()]
+    while stack:
+        for item in stack.pop():
+            if item.get("url") is None:
+                stack.append(item.get("children") or [])
+            elif origin := origin_of(item["url"]):
+                found.add(origin)
+    return found
+
+
+def image_type(data: bytes) -> Optional[str]:
+    """Solo formatos de mapa de bits, reconocidos por su contenido."""
+    for magic, kind in (
+        (b"\x89PNG", "image/png"), (b"\x00\x00\x01\x00", "image/x-icon"), (b"\xff\xd8\xff", "image/jpeg"),
+        (b"GIF8", "image/gif"),
+    ):
+        if data.startswith(magic):
+            return kind
+    return "image/webp" if data[:4] == b"RIFF" and data[8:12] == b"WEBP" else None
+
+
+def download(url: str) -> tuple[bytes, str]:
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (FavSync)"})
+    with urllib.request.urlopen(request, timeout=4) as response:
+        return response.read(ICON_MAX + 1), response.geturl()
+
+
+def find_icon(origin: str) -> Optional[bytes]:
+    """El icono que declare la portada y, si no, /favicon.ico."""
+    candidates = []
+    try:
+        page, base = download(origin + "/")
+        for tag in re.findall(r"<link\b[^>]*>", page.decode("utf-8", "replace"), re.I):
+            rel = re.search(r"""\brel\s*=\s*["']?([^"'>]+)""", tag, re.I)
+            href = re.search(r"""\bhref\s*=\s*["']?([^"' >]+)""", tag, re.I)
+            if rel and href and "icon" in rel.group(1).lower():
+                candidates.append(urllib.parse.urljoin(base, html.unescape(href.group(1))))
+    except Exception:  # sitio caído, certificado propio, etc.
+        pass
+    # Los iconos grandes (apple-touch-icon) se ven mejor.
+    candidates.sort(key=lambda c: "apple" not in c.lower())
+    for candidate in candidates[:4] + [origin + "/favicon.ico"]:
+        if not candidate.startswith(("http://", "https://")):
+            continue
+        try:
+            data, _ = download(candidate)
+        except Exception:
+            continue
+        if len(data) <= ICON_MAX and image_type(data):
+            return data
+    return None
+
+
+@app.get("/api/icon", dependencies=[Depends(require_session)])
+def icon(url: str):
+    origin = origin_of(url)
+    # Solo sitios que ya están en los marcadores: no sirve para pedir cualquier dirección.
+    if not origin or origin not in bookmarked_origins():
+        raise HTTPException(404)
+    path = DATA / "icons" / hashlib.sha256(origin.encode()).hexdigest()
+    if not path.exists() or (path.stat().st_size == 0 and time.time() - path.stat().st_mtime > ICON_RETRY):
+        data = find_icon(origin) or b""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_suffix(f".{threading.get_ident()}")
+        temp.write_bytes(data)
+        temp.replace(path)
+    data = path.read_bytes()
+    if not data:
+        raise HTTPException(404)
+    return Response(data, media_type=image_type(data), headers={"Cache-Control": "private, max-age=604800"})
+
+
 # ---------- Web ----------
 
 @app.middleware("http")
@@ -332,7 +424,7 @@ async def security_headers(request: Request, call_next):
     response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
-    response.headers["Cache-Control"] = "no-store"
+    response.headers.setdefault("Cache-Control", "no-store")
     return response
 
 

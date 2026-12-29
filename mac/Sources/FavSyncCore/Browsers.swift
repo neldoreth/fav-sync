@@ -6,7 +6,18 @@ public struct DetectedProfile: Identifiable, Equatable {
     public var browser: BrowserKind
     public var name: String
     public var path: String
-    public var count: Int
+    /// `nil` si ahora no se puede leer el perfil.
+    public var count: Int?
+    /// Cuenta con la que se ha iniciado sesión en el perfil, para reconocerlo.
+    public var account: String?
+
+    public init(browser: BrowserKind, name: String, path: String, count: Int?, account: String? = nil) {
+        self.account = account
+        self.browser = browser
+        self.name = name
+        self.path = path
+        self.count = count
+    }
 }
 
 /// Lectura (nunca escritura) de los perfiles instalados.
@@ -45,7 +56,8 @@ public enum Browsers {
             let path = base.appendingPathComponent(dir).path
             let forest = (try? read(kind, path: path)) ?? [:]
             return DetectedProfile(browser: kind, name: info["name"] as? String ?? dir, path: path,
-                                   count: Tree(forest).bookmarkCount)
+                                   count: Tree(forest).bookmarkCount,
+                                   account: (info["user_name"] as? String).flatMap { $0.isEmpty ? nil : $0 })
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 

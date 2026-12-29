@@ -1,11 +1,54 @@
 "use strict";
 const ROOTS = { toolbar: "Barra de marcadores", other: "Otros marcadores", menu: "Menú de marcadores" };
+const ALL = "all";
+const ICONS = {
+  all: "M4 6h16M4 12h16M4 18h16",
+  folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  folderPlus: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v5M9.5 13.5h5",
+  star: "M6 4h12v17l-6-4-6 4z",
+  chevron: "M9 6l6 6-6 6",
+  plus: "M12 5v14M5 12h14",
+  search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4",
+  menu: "M4 7h16M4 12h16M4 17h16",
+  list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+  grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  compact: "M4 5h16M4 9.5h16M4 14h16M4 18.5h16",
+  edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+  up: "M12 19V5M6 11l6-6 6 6",
+  down: "M12 5v14M6 13l6 6 6-6",
+  download: "M12 4v11M7 11l5 5 5-5M5 20h14",
+  logout: "M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10",
+};
+
 const $ = (id) => document.getElementById(id);
-const closed = new Set();
 let groups = [];
-let current = null;
+let group = null;
 let data = null;
 let configured = true;
+let selected = ALL;
+let view = localStorage.getItem("view") || "list";
+const expanded = new Set(Object.keys(ROOTS));
+let index = new Map(); // id -> { item, parent }
+let dragged = null;
+
+// ---------- Utilidades ----------
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+function element(tag, properties = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), properties);
+  node.append(...children.filter(Boolean));
+  return node;
+}
 
 async function api(path, method = "GET", body) {
   const response = await fetch(`/api/${path}`, {
@@ -22,42 +65,6 @@ async function api(path, method = "GET", body) {
   return response.json();
 }
 
-async function showLogin() {
-  configured = (await api("status")).configured;
-  $("main").hidden = true;
-  $("login").hidden = false;
-  $("login-help").textContent = configured ? "" : "Primera vez: crea tu usuario y contraseña.";
-  $("login-button").textContent = configured ? "Entrar" : "Crear usuario";
-}
-
-async function load() {
-  try {
-    groups = await api("groups");
-    if (!groups.some((g) => g.id === current)) current = groups[0]?.id ?? null;
-    data = current ? await api(`groups/${current}`) : null;
-    $("login").hidden = true;
-    $("main").hidden = false;
-    render();
-  } catch (error) {
-    if (error.status === 401) await showLogin();
-    else $("error").textContent = error.message;
-  }
-}
-
-// Recarga si la app o otra pestaña han cambiado algo.
-async function poll() {
-  if ($("main").hidden || $("editor").open || document.hidden) return;
-  try {
-    const revisions = await api("revisions");
-    const changed = Object.keys(revisions).length !== groups.length
-      || groups.some((g) => revisions[g.id] !== g.rev);
-    if (changed) await load();
-    $("error").textContent = "";
-  } catch (error) {
-    if (error.status === 401) await showLogin();
-  }
-}
-
 async function act(path, method, body) {
   $("error").textContent = "";
   try {
@@ -68,102 +75,281 @@ async function act(path, method, body) {
   await load();
 }
 
-function element(tag, properties = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), properties);
-  node.append(...children);
+const isFolder = (item) => item.url === undefined || item.url === null;
+const nodePath = (id) => `groups/${group}/nodes/${encodeURIComponent(id)}`;
+const childrenOf = (id) => (id in ROOTS ? data.tree[id] ?? [] : index.get(id)?.item.children ?? []);
+const nameOf = (id) => (id === ALL ? "Todos los marcadores" : ROOTS[id] ?? index.get(id)?.item.title ?? "");
+const count = (items) => items.reduce((n, i) => n + (isFolder(i) ? count(i.children ?? []) : 1), 0);
+
+function hostOf(url) {
+  try {
+    return new URL(url).host.replace(/^www\./, "") || url.split(":")[0];
+  } catch {
+    return url.slice(0, 40);
+  }
+}
+
+// ---------- Carga ----------
+
+async function showLogin() {
+  configured = (await api("status")).configured;
+  $("main").hidden = true;
+  $("login").hidden = false;
+  $("login-help").textContent = configured ? "Tus marcadores, en cualquier equipo." : "Primera vez: crea tu usuario y contraseña.";
+  $("login-button").textContent = configured ? "Entrar" : "Crear usuario";
+}
+
+async function load() {
+  try {
+    groups = await api("groups");
+    if (!groups.some((g) => g.id === group)) {
+      const saved = localStorage.getItem("group");
+      group = groups.some((g) => g.id === saved) ? saved : groups[0]?.id ?? null;
+    }
+    data = group ? await api(`groups/${group}`) : null;
+    index = new Map();
+    const walk = (items, parent) => items.forEach((item) => {
+      index.set(item.id, { item, parent });
+      if (isFolder(item)) walk(item.children ?? [], item.id);
+    });
+    if (data) Object.keys(ROOTS).forEach((key) => walk(data.tree[key] ?? [], key));
+    if (selected !== ALL && !(selected in ROOTS) && !index.has(selected)) selected = ALL;
+    $("login").hidden = true;
+    $("main").hidden = false;
+    render();
+  } catch (error) {
+    if (error.status === 401) await showLogin();
+    else $("error").textContent = error.message;
+  }
+}
+
+// Recarga si la app u otra pestaña han cambiado algo.
+async function poll() {
+  if ($("main").hidden || $("editor").open || document.hidden || dragged) return;
+  try {
+    const revisions = await api("revisions");
+    const changed = Object.keys(revisions).length !== groups.length || groups.some((g) => revisions[g.id] !== g.rev);
+    if (changed) await load();
+  } catch (error) {
+    if (error.status === 401) await showLogin();
+  }
+}
+
+function select(id) {
+  selected = id;
+  for (let at = index.get(id)?.parent; at; at = index.get(at)?.parent) expanded.add(at);
+  $("search").value = "";
+  $("main").classList.remove("menu-open");
+  $("content").scrollTop = 0;
+  render();
+}
+
+// ---------- Arrastrar y soltar ----------
+
+function draggable(node, id) {
+  node.draggable = true;
+  node.addEventListener("dragstart", (event) => {
+    dragged = id;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", index.get(id).item.url ?? index.get(id).item.title);
+  });
+  node.addEventListener("dragend", () => { dragged = null; });
+}
+
+function droppable(node, accepts, drop) {
+  node.addEventListener("dragover", (event) => {
+    if (!dragged || !accepts()) return;
+    event.preventDefault();
+    node.classList.add("drop");
+  });
+  node.addEventListener("dragleave", () => node.classList.remove("drop"));
+  node.addEventListener("drop", (event) => {
+    event.preventDefault();
+    node.classList.remove("drop");
+    const id = dragged;
+    dragged = null;
+    if (id) drop(id);
+  });
+}
+
+/** ¿`target` es `id` o está dentro de él? */
+function inside(target, id) {
+  for (let at = target; at; at = index.get(at)?.parent) if (at === id) return true;
+  return false;
+}
+
+const intoFolder = (node, folder) => droppable(node,
+  () => !inside(folder, dragged) && index.get(dragged)?.parent !== folder,
+  (id) => act(nodePath(id), "PATCH", { parent: folder }));
+
+// ---------- Pintado ----------
+
+function thumbnail(item) {
+  if (isFolder(item)) return element("div", { className: "thumb folder" }, icon("folder"));
+  const host = hostOf(item.url);
+  const box = element("div", { className: "thumb" }, element("span", { textContent: (host[0] ?? "?").toUpperCase() }));
+  box.style.setProperty("--hue", [...host].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7));
+  if (/^https?:/i.test(item.url)) {
+    const image = element("img", { alt: "", loading: "lazy", draggable: false });
+    image.onerror = () => image.remove();
+    image.onload = () => box.firstChild.remove();
+    image.src = `/api/icon?url=${encodeURIComponent(new URL(item.url, location.href).origin)}`;
+    box.append(image);
+  }
+  return box;
+}
+
+function actionButton(name, title, run, className = "") {
+  const button = element("button", { type: "button", title, className }, icon(name));
+  button.setAttribute("aria-label", title);
+  button.addEventListener("click", (event) => { event.stopPropagation(); run(); });
+  return button;
+}
+
+function card(id) {
+  const { item, parent } = index.get(id);
+  const folder = isFolder(item);
+  const searching = $("search").value.trim() || selected === ALL;
+  const title = item.title || (folder ? "Sin nombre" : hostOf(item.url));
+  const meta = element("div", { className: "meta" });
+  if (folder) {
+    const total = count(item.children ?? []);
+    meta.append(element("span", { textContent: `${total} ${total === 1 ? "marcador" : "marcadores"}` }));
+  } else {
+    meta.append(element("span", { textContent: hostOf(item.url) }));
+  }
+  if (searching) meta.append(element("span", { textContent: `· ${nameOf(parent)}` }));
+
+  const siblings = childrenOf(parent);
+  const position = siblings.indexOf(item);
+  const actions = element("div", { className: "actions" },
+    !searching && actionButton("up", "Subir", () => act(nodePath(id), "PATCH", { index: position - 1 }), "reorder"),
+    !searching && actionButton("down", "Bajar", () => act(nodePath(id), "PATCH", { index: position + 1 }), "reorder"),
+    actionButton("edit", "Editar", () => edit(id, parent, folder)),
+    actionButton("trash", "Borrar", () => {
+      const what = folder ? `la carpeta «${title}» y todo su contenido` : `«${title}»`;
+      if (confirm(`¿Borrar ${what} en todos los navegadores?`)) act(nodePath(id), "DELETE");
+    }, "danger"));
+
+  const node = element("article", { className: "item", tabIndex: 0, title: item.url ?? "" },
+    thumbnail(item),
+    element("div", { className: "text" }, element("div", { className: "name", textContent: title }), meta),
+    actions);
+  const open = () => {
+    if (folder) select(id);
+    // Solo se abren direcciones web: nunca `javascript:` ni similares.
+    else if (/^(https?|ftp):/i.test(item.url)) window.open(item.url, "_blank", "noopener,noreferrer");
+    else edit(id, parent, false);
+  };
+  node.addEventListener("click", open);
+  node.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.target === node) open(); });
+
+  draggable(node, id);
+  if (folder) {
+    intoFolder(node, id);
+  } else if (!searching) {
+    // Soltar sobre un marcador coloca delante de él.
+    droppable(node, () => dragged !== id && !inside(parent, dragged), (moved) => {
+      const rest = siblings.filter((s) => s.id !== moved);
+      act(nodePath(moved), "PATCH", { parent, index: rest.indexOf(item) });
+    });
+  }
   return node;
 }
 
-const button = (label, title, onclick) => element("button", { type: "button", textContent: label, title, onclick });
-
-function matches(item, query) {
-  return `${item.title} ${item.url ?? ""}`.toLowerCase().includes(query)
-    || (item.children ?? []).some((child) => matches(child, query));
-}
-
-function row(item, parent, position, query) {
-  const folder = item.url === undefined || item.url === null;
-  const name = element("span", { className: "name" });
-  const open = query || !closed.has(item.id);
-  if (folder) {
-    name.textContent = `${open ? "▾" : "▸"} 📁 ${item.title}`;
-    name.onclick = () => {
-      closed.has(item.id) ? closed.delete(item.id) : closed.add(item.id);
-      render();
-    };
-  } else {
-    // Solo se enlazan direcciones web: nunca `javascript:` ni similares.
-    const safe = /^(https?|ftp):/i.test(item.url);
-    const label = item.title || item.url;
-    name.append(safe
-      ? element("a", { href: item.url, textContent: label, target: "_blank", rel: "noreferrer noopener" })
-      : element("span", { textContent: label }));
-    name.append(element("small", { textContent: item.url.slice(0, 120) }));
-  }
-  const base = `groups/${current}/nodes/${encodeURIComponent(item.id)}`;
-  const actions = element("span", { className: "actions" });
-  if (folder) {
-    actions.append(
-      button("＋", "Añadir marcador aquí", () => edit(null, item.id, false)),
-      button("📁", "Añadir carpeta aquí", () => edit(null, item.id, true)),
-    );
-  }
-  actions.append(
-    button("↑", "Subir", () => act(base, "PATCH", { index: position - 1 })),
-    button("↓", "Bajar", () => act(base, "PATCH", { index: position + 1 })),
-    button("✎", "Editar", () => edit(item, parent, folder)),
-    button("✕", "Borrar", () => {
-      const what = folder ? `la carpeta «${item.title}» y todo su contenido` : `«${item.title || item.url}»`;
-      if (confirm(`¿Borrar ${what} en todos los navegadores?`)) act(base, "DELETE");
-    }),
-  );
-  const li = element("li", {}, element("div", { className: folder ? "row folder" : "row" }, name, actions));
-  if (folder && open) li.append(list(item.children ?? [], item.id, query));
-  return li;
-}
-
-function list(items, parent, query) {
-  const ul = element("ul");
-  items.forEach((item, position) => {
-    if (!query || matches(item, query)) ul.append(row(item, parent, position, query));
+function navItem(id, iconName, label, total, depth, hasFolders) {
+  const open = element("button", { type: "button", className: "open" }, icon(iconName), element("span", { textContent: label }));
+  open.addEventListener("click", () => select(id));
+  const twisty = element("button", { type: "button", className: "twisty" }, hasFolders ? icon("chevron") : null);
+  twisty.setAttribute("aria-label", `Desplegar ${label}`);
+  twisty.disabled = !hasFolders;
+  twisty.classList.toggle("expanded", expanded.has(id));
+  twisty.addEventListener("click", () => {
+    expanded.has(id) ? expanded.delete(id) : expanded.add(id);
+    renderNav();
   });
-  return ul;
+  const row = element("div", { className: `nav-item${selected === id ? " active" : ""}` },
+    twisty, open, element("small", { textContent: total }));
+  row.style.paddingLeft = `${depth * 14}px`;
+  if (id !== ALL) intoFolder(row, id);
+  if (index.has(id)) draggable(row, id);
+  return row;
+}
+
+function renderNav() {
+  const nodes = [];
+  const walk = (id, label, items, depth, iconName) => {
+    const folders = items.filter(isFolder);
+    nodes.push(navItem(id, iconName, label, count(items), depth, folders.length > 0));
+    if (expanded.has(id)) folders.forEach((f) => walk(f.id, f.title || "Sin nombre", f.children ?? [], depth + 1, "folder"));
+  };
+  if (data) {
+    const total = Object.keys(ROOTS).reduce((n, k) => n + count(data.tree[k] ?? []), 0);
+    nodes.push(navItem(ALL, "all", "Todos", total, 0, false));
+    nodes.push(element("div", { className: "nav-title", textContent: "Colecciones" }));
+    for (const [key, label] of Object.entries(ROOTS)) {
+      if (key === "menu" && !data.tree[key]?.length) continue;
+      walk(key, label, data.tree[key] ?? [], 0, key === "toolbar" ? "star" : "folder");
+    }
+  }
+  $("nav").replaceChildren(...nodes);
+}
+
+function visibleIds() {
+  const query = $("search").value.trim().toLowerCase();
+  if (query) {
+    return [...index.values()]
+      .filter(({ item }) => `${item.title} ${item.url ?? ""}`.toLowerCase().includes(query))
+      .map(({ item }) => item.id);
+  }
+  if (selected === ALL) return [...index.values()].filter(({ item }) => !isFolder(item)).map(({ item }) => item.id);
+  return childrenOf(selected).map((item) => item.id);
+}
+
+function renderItems() {
+  const query = $("search").value.trim();
+  $("title").textContent = !data ? "Marcadores" : query ? `Resultados de «${query}»` : nameOf(selected);
+  const trail = [];
+  for (let at = index.get(selected)?.parent; at && !query; at = index.get(at)?.parent) trail.unshift(at);
+  $("crumbs").replaceChildren(...trail.flatMap((id) => {
+    const crumb = element("button", { type: "button", textContent: nameOf(id) });
+    crumb.addEventListener("click", () => select(id));
+    return [crumb, element("span", { textContent: "/" })];
+  }));
+
+  const ids = data ? visibleIds() : [];
+  const container = $("items");
+  container.className = ids.length ? view : "";
+  if (ids.length) {
+    container.replaceChildren(...ids.map(card));
+  } else {
+    const message = !data ? "Todavía no hay grupos. Conecta la app de Mac a este servidor."
+      : query ? "Ningún marcador coincide." : "Esta colección está vacía.";
+    container.replaceChildren(element("div", { className: "empty" }, icon(query ? "search" : "folder"),
+      element("div", { textContent: message })));
+  }
 }
 
 function render() {
-  $("groups").replaceChildren(...groups.map((g) => {
-    const tab = button(`${g.name} (${g.count})`, "", () => { current = g.id; load(); });
-    tab.setAttribute("aria-current", String(g.id === current));
-    return tab;
-  }));
-  $("toolbar").hidden = !data;
-  if (!data) {
-    $("tree").replaceChildren(element("p", { textContent: "Todavía no hay grupos. Conecta la app de Mac a este servidor." }));
-    return;
+  $("groups").replaceChildren(...groups.map((g) => element("option", { value: g.id, textContent: `${g.name} (${g.count})` })));
+  if (group) {
+    $("groups").value = group;
+    $("export").href = `/api/groups/${group}/export.html`;
   }
-  const query = $("search").value.trim().toLowerCase();
-  $("summary").textContent = `${groups.find((g) => g.id === current).count} marcadores`;
-  $("export").href = `/api/groups/${current}/export.html`;
-  const top = element("ul");
-  for (const [key, label] of Object.entries(ROOTS)) {
-    const items = data.tree[key] ?? [];
-    if (key === "menu" && !items.length) continue;
-    const head = element("div", { className: "row folder" },
-      element("span", { className: "name", textContent: label }),
-      element("span", { className: "actions" },
-        button("＋", "Añadir marcador", () => edit(null, key, false)),
-        button("📁", "Añadir carpeta", () => edit(null, key, true))));
-    top.append(element("li", {}, head, list(items, key, query)));
-  }
-  $("tree").replaceChildren(top);
+  for (const id of ["add", "add-folder", "delete-group"]) $(id).disabled = !data;
+  for (const button of $("views").children) button.classList.toggle("active", button.dataset.view === view);
+  renderNav();
+  renderItems();
 }
+
+// ---------- Edición ----------
 
 function folderOptions(exclude) {
   const options = [];
   const walk = (items, depth) => {
     for (const item of items) {
-      if (item.url != null || item.id === exclude) continue;
-      options.push(element("option", { value: item.id, textContent: `${"— ".repeat(depth)}${item.title}` }));
+      if (!isFolder(item) || item.id === exclude) continue;
+      options.push(element("option", { value: item.id, textContent: `${"\u2003".repeat(depth)}${item.title}` }));
       walk(item.children ?? [], depth + 1);
     }
   };
@@ -174,32 +360,62 @@ function folderOptions(exclude) {
   return options;
 }
 
-function edit(item, parent, folder) {
+function edit(id, parent, folder) {
   const dialog = $("editor");
   const form = dialog.querySelector("form");
-  const group = current;
+  const item = id ? index.get(id).item : null;
+  const target = group;
   $("editor-title").textContent = item ? "Editar" : folder ? "Nueva carpeta" : "Nuevo marcador";
+  $("preview").replaceChildren(...(item || folder ? [thumbnail(item ?? { title: "" })] : []));
   form.elements.title.value = item?.title ?? "";
   form.elements.url.value = item?.url ?? "";
   form.elements.url.required = !folder;
   $("url-field").hidden = folder;
-  form.elements.parent.replaceChildren(...folderOptions(item?.id));
+  form.elements.parent.replaceChildren(...folderOptions(id));
   form.elements.parent.value = parent;
   dialog.returnValue = "cancel";
   dialog.onclose = () => {
     if (dialog.returnValue !== "save") return;
     const title = form.elements.title.value;
     const url = folder ? undefined : form.elements.url.value.trim();
-    const target = form.elements.parent.value;
-    if (!item) return act(`groups/${group}/nodes`, "POST", { parent: target, title, url });
+    const destination = form.elements.parent.value;
+    if (!item) return act(`groups/${target}/nodes`, "POST", { parent: destination, title, url });
     const change = { title, url };
-    if (target !== parent) change.parent = target;
-    act(`groups/${group}/nodes/${encodeURIComponent(item.id)}`, "PATCH", change);
+    if (destination !== parent) change.parent = destination;
+    act(`groups/${target}/nodes/${encodeURIComponent(id)}`, "PATCH", change);
   };
   dialog.showModal();
 }
 
-$("login").addEventListener("submit", async (event) => {
+// ---------- Eventos ----------
+
+for (const node of document.querySelectorAll("[data-icon]")) node.prepend(icon(node.dataset.icon));
+const current = () => (selected === ALL ? "toolbar" : selected);
+$("add").addEventListener("click", () => edit(null, current(), false));
+$("add-folder").addEventListener("click", () => edit(null, current(), true));
+$("search").addEventListener("input", renderItems);
+$("menu").addEventListener("click", () => $("main").classList.add("menu-open"));
+$("shade").addEventListener("click", () => $("main").classList.remove("menu-open"));
+$("views").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  view = button.dataset.view;
+  localStorage.setItem("view", view);
+  render();
+});
+$("groups").addEventListener("change", () => {
+  group = $("groups").value;
+  localStorage.setItem("group", group);
+  selected = ALL;
+  load();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "/" && !$("main").hidden && !$("editor").open && !/INPUT|SELECT/.test(document.activeElement.tagName)) {
+    event.preventDefault();
+    $("search").focus();
+  }
+});
+$("login").querySelector("form").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("login-error").textContent = "";
   const form = new FormData(event.target);
@@ -212,10 +428,9 @@ $("login").addEventListener("submit", async (event) => {
   }
 });
 $("logout").addEventListener("click", async () => { await api("logout", "POST").catch(() => {}); await showLogin(); });
-$("search").addEventListener("input", render);
 $("delete-group").addEventListener("click", () => {
   if (confirm("¿Borrar este grupo del servidor? Si la app de Mac aún lo tiene, volverá a subirlo.")) {
-    act(`groups/${current}`, "DELETE");
+    act(`groups/${group}`, "DELETE");
   }
 });
 setInterval(poll, 5000);

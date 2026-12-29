@@ -64,3 +64,33 @@ def test_web_editing(logged):
 
 def test_bad_group_id(logged):
     assert logged.get("/api/groups/..%2Fauth").status_code == 404
+
+
+def test_icons_only_for_bookmarked_sites(logged, monkeypatch):
+    asked = []
+    png = b"\x89PNG-datos"
+
+    def fake(url):
+        asked.append(url)
+        if url == "https://sitio.test/":
+            return b'<link rel="icon" href="/i.png">', url
+        return png, url
+
+    monkeypatch.setattr(main, "download", fake)
+    tree = {"toolbar": [{"id": "1", "title": "S", "url": "https://sitio.test/pagina"}]}
+    logged.put("/api/groups/g1", json={"name": "P", "rev": 0, "tree": tree})
+    assert logged.get("/api/icon", params={"url": "https://otro.test/"}).status_code == 404
+    assert logged.get("/api/icon", params={"url": "file:///etc/passwd"}).status_code == 404
+    assert asked == []
+    reply = logged.get("/api/icon", params={"url": "https://sitio.test/pagina"})
+    assert reply.content == png and reply.headers["content-type"] == "image/png"
+    assert "max-age" in reply.headers["cache-control"]
+    logged.get("/api/icon", params={"url": "https://sitio.test/otra"})
+    assert asked == ["https://sitio.test/", "https://sitio.test/i.png"]  # la segunda vez sale de la caché
+
+
+def test_icon_must_be_an_image(logged, monkeypatch):
+    monkeypatch.setattr(main, "download", lambda url: (b"<svg onload=alert(1)>", url))
+    tree = {"toolbar": [{"id": "1", "title": "S", "url": "https://sitio.test/"}]}
+    logged.put("/api/groups/g1", json={"name": "P", "rev": 0, "tree": tree})
+    assert logged.get("/api/icon", params={"url": "https://sitio.test/"}).status_code == 404
