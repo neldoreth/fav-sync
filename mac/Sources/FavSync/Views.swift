@@ -163,6 +163,8 @@ struct ProfilesView: View {
 
 struct ExtensionsView: View {
     @ObservedObject var model: AppModel
+    @State private var downloading = false
+    @State private var downloadError: String?
 
     var body: some View {
         ScrollView {
@@ -177,9 +179,14 @@ struct ExtensionsView: View {
                 }
                 GroupBox("Firefox") {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Para que quede instalada hay que firmarla una vez con tu cuenta de addons.mozilla.org (ver README, «Firefox»).")
-                        Text("Para probar sin firmar: about:debugging → Este Firefox → Cargar complemento temporal → manifest.json. Se quita al cerrar Firefox.")
-                        Button("Mostrar carpeta «firefox»") { reveal("firefox") }
+                        Text("1. Descarga la extensión, ya firmada por Mozilla.")
+                        Text("2. En cada perfil abre about:addons → ⚙ → «Instalar complemento desde archivo».")
+                        Text("3. Elige el .xpi, abre la extensión FavSync y pega el código del perfil.")
+                        HStack {
+                            Button("Descargar extensión de Firefox", action: downloadFirefox).disabled(downloading)
+                            if downloading { ProgressView().controlSize(.small) }
+                        }
+                        if let downloadError { Text(downloadError).foregroundStyle(.red) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 ForEach(model.config.groups) { group in
@@ -201,6 +208,20 @@ struct ExtensionsView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func downloadFirefox() {
+        downloading = true
+        downloadError = nil
+        Task {
+            do {
+                let file = try await FirefoxExtension.download(to: model.extensionsFolder)
+                NSWorkspace.shared.activateFileViewerSelecting([file])
+            } catch {
+                downloadError = "No se pudo descargar: \(error.localizedDescription)"
+            }
+            downloading = false
         }
     }
 

@@ -32,6 +32,8 @@ usuarios, correos ni claves; lo particular de cada instalación va en `CLAUDE.lo
 - macOS bloquea la lectura de perfiles sin Acceso total al disco (la terminal puede tenerlo y la app no).
 - La firma es ad-hoc: recompilar puede obligar a volver a dar el permiso.
 - Mozilla no firma dos veces la misma versión: subir `version` en `manifest.firefox.json`.
+- La app descarga el `.xpi` de la última versión de GitHub: al cambiar la extensión hay que firmarla y publicar una
+  versión nueva con el fichero llamado exactamente `favsync-firefox.xpi` (toda versión posterior debe incluirlo).
 
 ## Sin probar o pendiente
 

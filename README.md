@@ -14,7 +14,7 @@ Chrome / Edge / Firefox  ──extensión──►  FavSync.app (Mac, 127.0.0.1:
 
 - macOS 14 o posterior y Xcode (o sus herramientas de línea de comandos, con Swift 6).
 - Para la web, opcional: un equipo con Docker y Docker Compose.
-- Para Firefox: Node.js y una cuenta de addons.mozilla.org.
+- Solo para modificar la extensión de Firefox: Node.js y una cuenta de addons.mozilla.org.
 
 ## Instalar la app
 
@@ -30,12 +30,16 @@ En cada perfil: `chrome://extensions` (o `edge://extensions`) → Modo de desarr
 `~/Library/Application Support/FavSync/Extensiones/chromium`. Abre la extensión y pega el código de ese perfil.
 
 ### Firefox
-Firefox solo conserva extensiones firmadas. Con tus claves de addons.mozilla.org:
+En la app, «Extensiones» → **Descargar extensión de Firefox** (o desde la
+[última versión](https://github.com/neldoreth/fav-sync/releases/latest)). En cada perfil: `about:addons` → ⚙ →
+Instalar complemento desde archivo, y pega el código del perfil.
 
-    WEB_EXT_API_KEY=user:... WEB_EXT_API_SECRET=... ./scripts/firmar-firefox.sh
+Solo si modificas la extensión tienes que firmarla tú:
 
-El `.xpi` queda en `build/firefox-firmada/`; instálalo en cada perfil desde `about:addons`.
-Mozilla no permite usar un identificador ya registrado por otra cuenta: usa el tuyo con `FIREFOX_EXT_ID=favsync@tu-nombre`.
+    ./scripts/firmar-firefox.sh        # pide tus claves de addons.mozilla.org
+
+Mozilla no permite usar un identificador registrado por otra cuenta: usa el tuyo con `FIREFOX_EXT_ID=favsync@tu-nombre`
+y cambia la dirección de descarga en `FirefoxExtension.swift`.
 
 ## Cómo se comporta
 
