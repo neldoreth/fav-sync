@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FavSync · Tus marcadores iguales en Chrome, Edge y Firefox</title>
+  <meta name="description" content="App para macOS que sincroniza los marcadores de Chrome, Edge y Firefox, con web propia en Docker. Gratis y de código abierto.">
+  <link rel="icon" href="img/icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#"><img src="img/icon.png" alt="" width="28" height="28">FavSync</a>
+  <nav>
+    <a href="#que-hace">Qué hace</a>
+    <a href="#instalar">Instalar</a>
+    <a href="#extensiones">Extensiones</a>
+    <a href="#docker">Docker</a>
+    <a href="#dudas">Dudas</a>
+    <a href="https://github.com/neldoreth/fav-sync">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero">
+  <img src="img/icon.png" alt="Icono de FavSync" width="120" height="120">
+  <h1>Tus marcadores, iguales en todos tus navegadores</h1>
+  <p class="lead">FavSync sincroniza Chrome, Edge y Firefox en tu Mac en cuanto añades un marcador. Sin cuentas ni nubes de terceros.</p>
+  <p class="buttons">
+    <a class="button primary" href="https://github.com/neldoreth/fav-sync/releases/latest/download/FavSync.dmg">Descargar para macOS</a>
+    <a class="button" href="https://github.com/neldoreth/fav-sync">Ver el código</a>
+  </p>
+  <p class="small">Gratis y de código abierto (MIT) · macOS 26 o posterior · Apple Silicon e Intel</p>
+  <img class="shot" src="img/app-status.png" alt="Ventana de FavSync con el resumen de los perfiles">
+</section>
+
+<section id="que-hace">
+  <h2>Qué hace</h2>
+  <div class="grid">
+    <article><h3>Sincroniza al momento</h3><p>Altas, cambios, carpetas, orden y borrados pasan de un navegador a otro mientras están abiertos.</p></article>
+    <article><h3>Varios perfiles, por grupos</h3><p>Elige qué perfiles comparten marcadores. «Personal» y «Trabajo» no se mezclan.</p></article>
+    <article><h3>No pierdes nada</h3><p>La primera vez solo suma. Los borrados masivos esperan tu confirmación y hay copias automáticas.</p></article>
+    <article><h3>Copia e importación</h3><p>Guarda tus marcadores en JSON y HTML y recupéralos cuando quieras.</p></article>
+    <article><h3>Web propia, opcional</h3><p>Consulta y edita desde cualquier equipo de tu red con un contenedor Docker tuyo.</p></article>
+    <article><h3>Tus datos se quedan contigo</h3><p>La app habla con los navegadores dentro de tu Mac. Solo sale hacia el servidor que tú pongas.</p></article>
+  </div>
+  <p class="flow"><span>Chrome · Edge · Firefox</span><b>⇄</b><span>FavSync en tu Mac</span><b>⇄</b><span>Tu web (Docker)</span></p>
+</section>
+
+<section id="instalar">
+  <h2>Cómo se instala</h2>
+  <ol class="steps">
+    <li><h3>Descarga e instala</h3><p>Abre <code>FavSync.dmg</code> y arrastra FavSync a <b>Aplicaciones</b>.</p></li>
+    <li><h3>Autoriza la primera apertura</h3>
+      <p>La app no está notarizada por Apple, así que macOS avisará de que no puede verificarla. Cierra el aviso, ve a
+      <b>Ajustes del Sistema → Privacidad y seguridad</b>, baja y pulsa <b>«Abrir igualmente»</b>. Solo se hace una vez.</p>
+      <p class="note">Hazlo solo si la has descargado de esta página. El código es público y puedes compilarla tú.</p></li>
+    <li><h3>Permite leer los navegadores</h3>
+      <p>En <b>Privacidad y seguridad → Acceso total al disco</b>, pulsa <b>+</b>, añade FavSync y vuelve a abrirla.
+      Es un permiso amplio; FavSync lo usa para leer los perfiles de Chrome, Edge y Firefox, y nunca escribe en ellos.</p></li>
+    <li><h3>Sigue el asistente</h3><p>Crea un grupo, asigna perfiles, haz la copia de seguridad y, si quieres, conecta tu servidor. FavSync queda en la barra de menús.</p></li>
+  </ol>
+</section>
+
+<section id="extensiones">
+  <h2>Cómo se instalan las extensiones</h2>
+  <p>Cada perfil que quieras sincronizar necesita la extensión <b>y su propio código</b>. La app te guía perfil a perfil en «Extensiones».</p>
+  <img class="shot" src="img/app-extensions.png" alt="Guía de conexión de cada perfil dentro de la app" loading="lazy">
+  <div class="columns">
+    <div>
+      <h3>Chrome y Edge</h3>
+      <ol>
+        <li>En una ventana de ese perfil abre <code>chrome://extensions</code> o <code>edge://extensions</code>.</li>
+        <li>Activa <b>Modo de desarrollador</b> y pulsa <b>Cargar descomprimida</b>.</li>
+        <li>Pulsa <code>⇧⌘G</code>, pega <code>~/Library/Application Support/FavSync/Extensiones/chromium</code> y acepta.</li>
+        <li>En la app pulsa <b>Copiar código</b> en ese perfil.</li>
+        <li>Abre la extensión (icono de la pieza de puzle), pega el código y pulsa <b>Guardar</b>.</li>
+      </ol>
+    </div>
+    <div>
+      <h3>Firefox</h3>
+      <ol>
+        <li>En la app pulsa <b>Descargar extensión</b>, o <a href="https://github.com/neldoreth/fav-sync/releases/latest/download/favsync-firefox.xpi">descárgala aquí</a>.</li>
+        <li>En ese perfil abre <code>about:addons</code> → ⚙ → <b>Instalar complemento desde archivo</b>.</li>
+        <li>En la app pulsa <b>Copiar código</b> en ese perfil.</li>
+        <li>Abre la extensión, pega el código y pulsa <b>Guardar</b>.</li>
+      </ol>
+      <p class="note">Viene firmada por Mozilla.</p>
+    </div>
+  </div>
+</section>
+
+<section id="docker">
+  <h2>Cómo se instala la web con Docker</h2>
+  <p>Es opcional. Necesitas un equipo de tu red (un servidor, un NAS, un mini PC) con Docker y Docker Compose.</p>
+  <img class="shot" src="img/web-cards.png" alt="La web de FavSync con los marcadores en tarjetas" loading="lazy">
+  <ol class="steps">
+    <li><h3>Descarga y arranca</h3>
+<pre><code>mkdir fav-sync &amp;&amp; cd fav-sync
+curl -LO https://github.com/neldoreth/fav-sync/releases/latest/download/favsync-servidor.zip
+unzip favsync-servidor.zip
+mkdir data &amp;&amp; sudo chown 1000:1000 data
+docker compose up -d --build</code></pre></li>
+    <li><h3>Crea tu usuario enseguida</h3><p>Abre <code>http://IP-de-tu-servidor:8710</code> y elige usuario y contraseña. El primero que entra crea la única cuenta.</p></li>
+    <li><h3>Conecta la app</h3><p>En FavSync, sección <b>Servidor</b>, escribe esa dirección, tu usuario y tu contraseña.</p></li>
+  </ol>
+  <p class="note">La web va por HTTP y está pensada para tu red local o tu VPN. No la publiques en internet tal cual.
+  Para actualizar, descarga el nuevo zip, descomprímelo encima y repite <code>docker compose up -d --build</code>; la carpeta <code>data</code> se conserva.</p>
+  <p class="note">Si el puerto 8710 está ocupado, cámbialo en <code>docker-compose.yml</code>.</p>
+</section>
+
+<section id="dudas">
+  <h2>Antes de empezar</h2>
+  <details><summary>¿Y si uso la sincronización de Google, Microsoft o Mozilla?</summary>
+    <p>Sigue funcionando: lo que FavSync añada a un perfil también viajará a la cuenta de ese perfil y a sus otros dispositivos.
+    Ten cuidado al mezclar un perfil de empresa con uno personal en el mismo grupo.</p></details>
+  <details><summary>¿Qué no se sincroniza?</summary><p>Separadores, carpetas inteligentes de Firefox y «marcadores móviles».</p></details>
+  <details><summary>¿Necesito el servidor?</summary><p>No. Sin él, los navegadores se sincronizan entre sí en tu Mac.</p></details>
+  <details><summary>¿Cómo dejo de usarlo?</summary><p>Quita la extensión de cada navegador y borra la app. Tus marcadores se quedan donde están.</p></details>
+  <p class="small">Proyecto sin garantía. Haz la copia de seguridad que ofrece el asistente antes de conectar tus perfiles.</p>
+</section>
+</main>
+
+<footer>
+  <p>FavSync · <a href="https://github.com/neldoreth/fav-sync">Código fuente</a> · <a href="https://github.com/neldoreth/fav-sync/releases">Versiones</a> · <a href="https://github.com/neldoreth/fav-sync/issues">Avisar de un fallo</a></p>
+  <p class="small">No está afiliado a Apple, Google, Microsoft ni Mozilla.</p>
+</footer>
+</body>
+</html>

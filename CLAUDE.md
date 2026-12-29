@@ -23,6 +23,13 @@ usuarios, correos ni claves; lo particular de cada instalación va en `CLAUDE.lo
 
 - Interfaz: macOS 26 con Liquid Glass (`Theme.swift`, `Views.swift`). Icono por capas en `assets/AppIcon.icon`.
 
+## Publicar
+
+- `scripts/make-release.sh` genera `FavSync.dmg` (universal), `favsync-servidor.zip` y sumas en `build/release`.
+  Toda versión debe llevar esos ficheros y `favsync-firefox.xpi` con esos nombres: la app y la landing (`docs/`,
+  GitHub Pages) enlazan a `releases/latest/download/…`.
+- Sin certificado «Developer ID Application» no se notariza y el usuario debe pulsar «Abrir igualmente».
+
 ## Invariantes que no hay que romper
 
 - La primera sincronización de una réplica solo suma.

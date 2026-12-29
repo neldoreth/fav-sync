@@ -2,11 +2,14 @@
 # Compila FavSync.app en build/. Con --install la copia a /Applications y la abre.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-swift build -c release --package-path mac
+# UNIVERSAL=1 compila para Apple Silicon e Intel.
+ARCHS=()
+if [[ -n "${UNIVERSAL:-}" ]]; then ARCHS=(--arch arm64 --arch x86_64); fi
+swift build -c release --package-path mac ${ARCHS[@]+"${ARCHS[@]}"}
 APP=build/FavSync.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$(swift build -c release --package-path mac --show-bin-path)/FavSync" "$APP/Contents/MacOS/"
+cp "$(swift build -c release --package-path mac ${ARCHS[@]+"${ARCHS[@]}"} --show-bin-path)/FavSync" "$APP/Contents/MacOS/"
 cp -R extension "$APP/Contents/Resources/extension"
 # Icono por capas (Icon Composer): genera Assets.car para Liquid Glass y el .icns.
 xcrun actool assets/AppIcon.icon --compile "$APP/Contents/Resources" --app-icon AppIcon --platform macosx \
@@ -30,9 +33,15 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 # Con un certificado propio llamado «FavSync» macOS conserva los permisos al recompilar; sin él, firma local.
-SIGN=-
-if security find-identity -p codesigning | grep -q '"FavSync"'; then SIGN=FavSync; fi
-codesign --force --sign "$SIGN" "$APP"
+# SIGN_IDENTITY="Developer ID Application: …" firma para distribuir (con runtime reforzado y sello de tiempo).
+SIGN=${SIGN_IDENTITY:-}
+if [[ -z "$SIGN" ]]; then
+  SIGN=-
+  if security find-identity -p codesigning | grep -q '"FavSync"'; then SIGN=FavSync; fi
+fi
+OPTIONS=()
+if [[ "$SIGN" == "Developer ID"* ]]; then OPTIONS=(--options runtime --timestamp); fi
+codesign --force ${OPTIONS[@]+"${OPTIONS[@]}"} --sign "$SIGN" "$APP"
 echo "Creada $APP"
 if [[ "${1:-}" == "--install" ]]; then
   pkill -x FavSync || true

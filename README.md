@@ -10,6 +10,11 @@ Chrome / Edge / Firefox  ──extensión──►  FavSync.app (Mac, 127.0.0.1:
 - **Extensión** (`extension/`): lee y escribe los marcadores del navegador abierto. La app nunca escribe en los perfiles.
 - **Servidor** (`server/`): copia de cada grupo y web para verlos y editarlos.
 
+**Descarga e instrucciones paso a paso: https://neldoreth.github.io/fav-sync/**
+
+Para publicar una versión: `./scripts/make-release.sh` y subir `build/release/*` más `favsync-firefox.xpi`
+a una versión de GitHub (la landing enlaza siempre a la última).
+
 ## Requisitos
 
 - macOS 26 (Tahoe) o posterior y Xcode 26 o posterior.
