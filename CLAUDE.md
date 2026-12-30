@@ -12,7 +12,8 @@ usuarios, correos ni claves; lo particular de cada instalación va en `CLAUDE.lo
 - `Browsers.swift`: lee los perfiles. La app **nunca** escribe en ellos; solo la extensión, por la API de marcadores.
 - `extension/`: cliente mínimo. Manda el árbol y aplica órdenes. Un manifiesto para Chromium y otro para Firefox.
 - `server/`: FastAPI. No fusiona; guarda cada grupo con número de revisión (409 si está atrasado). La web es JS sin
-  dependencias (CSP `default-src 'self'`). `/api/icon` solo pide sitios que ya están en los marcadores.
+  dependencias (CSP `default-src 'self'`). `/api/icon` y la búsqueda
+  de enlaces muertos (`links.py`) solo piden direcciones que ya están en los marcadores.
 
 ## Comandos
 
@@ -28,6 +29,8 @@ usuarios, correos ni claves; lo particular de cada instalación va en `CLAUDE.lo
 - `scripts/make-release.sh` genera `FavSync.dmg` (universal), `favsync-servidor.zip` y sumas en `build/release`.
   Toda versión debe llevar esos ficheros y `favsync-firefox.xpi` con esos nombres: la app y la landing (`docs/`,
   GitHub Pages) enlazan a `releases/latest/download/…`.
+- La versión de la app está en `scripts/build-app.sh` (`CFBundleShortVersionString` y `CFBundleVersion`).
+- Si la extensión no cambia, `favsync-firefox.xpi` se copia de la versión anterior (`gh release download`).
 - Sin certificado «Developer ID Application» no se notariza y el usuario debe pulsar «Abrir igualmente».
 
 ## Invariantes que no hay que romper
@@ -50,3 +53,20 @@ usuarios, correos ni claves; lo particular de cada instalación va en `CLAUDE.lo
 
 - Extensión en Firefox y Edge con navegadores reales (la prueba e2e usa Chromium).
 - Revisar en pantalla el modo oscuro y las secciones Copias y Perfiles de la ventana principal.
+
+## Proyecto aparcado: Safari
+
+Estudiado el 2026-12-30 (Safari 27, macOS 27). No se implementa de momento; retomarlo solo si se pide.
+
+- No se ha encontrado API de marcadores en las extensiones de Safari ni órdenes de AppleScript para editarlos:
+  tendría que hacerlo la app sobre `~/Library/Safari/Bookmarks.plist` (basta el Acceso total al disco).
+- Correspondencia: `BookmarksBar` → `toolbar`, `BookmarksMenu` → `menu`, carpetas de la raíz → `other`;
+  la lista de lectura queda fuera. Los perfiles de Safari comparten marcadores: es una sola réplica.
+- Fase 1, solo lectura: Safari como origen. Hay que adaptar la fusión para que no espere que reciba cambios.
+- Fase 2, escritura: con iCloud hay que anotar cada cambio en `Sync.Changes` y tomar el bloqueo de Safari (carpeta
+  `lock` junto al plist). Si no, los marcadores pueden estropearse en todos los dispositivos. Formato sin documentar.
+  Antes de integrar: prueba aislada con copia de seguridad y comprobación en otro dispositivo. Rompe la regla de que
+  la app no escribe en los perfiles, así que iría como opción activada a propósito.
+- Referencias (de terceros, sin verificar): https://github.com/lengmuning/bookmarks/pull/1 (formato en
+  `docs/SYNC-V2.md` de ese repositorio) y
+  https://www.sheepsystems.com/files/support_articles/bkmx/rebuilding-icloud-bookmarks.html

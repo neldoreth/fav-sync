@@ -132,6 +132,29 @@ dialog input, dialog select { font-size: 14px; font-weight: 400; color: var(--te
 #preview .thumb.folder svg { width: 52px; height: 52px; }
 menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 6px 0 0; }
 
+/* Enlaces muertos */
+#links { width: min(640px, 100%); }
+#links[open] { display: flex; flex-direction: column; gap: 12px; }
+#links p { margin: 0; color: var(--muted); }
+#links p.error { color: var(--danger); }
+#links p:empty { display: none; }
+.links-head { display: grid; gap: 8px; }
+#links progress { width: 100%; accent-color: var(--accent); }
+#links-results { flex: 1; overflow-y: auto; min-height: 0; }
+#links-results section { margin-bottom: 22px; }
+#links-results h3 { margin: 0; font-size: 15px; }
+#links label { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text); }
+#links input { width: 16px; height: 16px; flex: none; margin: 0; accent-color: var(--accent); }
+#links ul { list-style: none; margin: 8px 0 0; padding: 0; }
+#links li { padding: 9px 0; border-bottom: 1px solid var(--line); }
+#links .name { min-width: 0; }
+.link-info { display: grid; padding-left: 26px; font-size: 12px; color: var(--muted); min-width: 0; }
+.link-info a, .link-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-info a { color: var(--accent); }
+#links menu { margin: 0; }
+.primary.destructive { background: var(--danger); }
+button:disabled { opacity: .5; cursor: default; }
+
 @media (max-width: 760px) {
   #main { grid-template-columns: minmax(0, 1fr); }
   #sidebar { position: fixed; inset: 0 auto 0 0; width: min(290px, 85%); z-index: 5; translate: -100% 0; transition: translate .2s; }

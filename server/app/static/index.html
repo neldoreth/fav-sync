@@ -26,6 +26,7 @@
       <label class="group-picker"><span>Grupo</span><select id="groups"></select></label>
       <nav id="nav"></nav>
       <div class="side-actions">
+        <button id="dead-links" data-icon="brokenLink">Buscar enlaces muertos</button>
         <a id="export" data-icon="download">Exportar HTML</a>
         <button id="delete-group" data-icon="trash">Borrar grupo</button>
         <button id="logout" data-icon="logout">Salir</button>
@@ -72,6 +73,19 @@
         <button value="save" class="primary">Guardar</button>
       </menu>
     </form>
+  </dialog>
+  <dialog id="links">
+    <div class="links-head">
+      <h2>Enlaces muertos</h2>
+      <p id="links-status" role="status"></p>
+      <progress id="links-progress"></progress>
+    </div>
+    <div id="links-results"></div>
+    <p id="links-error" class="error"></p>
+    <menu>
+      <button id="links-close" type="button" class="ghost">Cerrar</button>
+      <button id="links-delete" type="button" class="primary destructive" disabled>Borrar</button>
+    </menu>
   </dialog>
   <script src="/static/app.js"></script>
 </body>

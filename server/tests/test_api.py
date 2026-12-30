@@ -1,7 +1,10 @@
+import socket
+import urllib.error
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import links, main
 
 CREDENTIALS = {"user": "ana", "password": "una-clave-larga"}
 
@@ -94,3 +97,40 @@ def test_icon_must_be_an_image(logged, monkeypatch):
     tree = {"toolbar": [{"id": "1", "title": "S", "url": "https://sitio.test/"}]}
     logged.put("/api/groups/g1", json={"name": "P", "rev": 0, "tree": tree})
     assert logged.get("/api/icon", params={"url": "https://sitio.test/"}).status_code == 404
+
+
+@pytest.mark.parametrize("url, error, state", [
+    ("https://ok.test/", None, "ok"),
+    ("https://a.test/", urllib.error.HTTPError("u", 404, "", None, None), "dead"),
+    ("https://a.test/", urllib.error.HTTPError("u", 403, "", None, None), "ok"),
+    ("https://a.test/", urllib.error.HTTPError("u", 500, "", None, None), "doubtful"),
+    ("https://no-existe.test/", urllib.error.URLError(socket.gaierror(socket.EAI_NONAME, "")), "dead"),
+    ("http://nas/", urllib.error.URLError(socket.gaierror(socket.EAI_NONAME, "")), "doubtful"),
+    ("https://a.test/", urllib.error.URLError(TimeoutError()), "doubtful"),
+    ("javascript:alert(1)", None, "skipped"),
+])
+def test_link_states(monkeypatch, url, error, state):
+    def fake(_):
+        if error:
+            raise error
+
+    monkeypatch.setattr(links, "fetch", fake)
+    assert links.check(url)[0] == state
+
+
+def test_url_with_accents():
+    assert links.ascii_url("https://españa.test/añ o?q=á#x") == "https://xn--espaa-rta.test/a%C3%B1%20o?q=%C3%A1"
+
+
+def test_check_and_delete_dead_links(logged, monkeypatch):
+    monkeypatch.setattr(links, "check", lambda url: ("dead" if "muerto" in url else "ok", ""))
+    tree = {"toolbar": [{"id": "1", "title": "A", "url": "https://muerto.test/"},
+                        {"id": "f", "title": "F", "children": [{"id": "2", "title": "B", "url": "https://vivo.test/"}]}]}
+    logged.put("/api/groups/g1", json={"name": "P", "rev": 0, "tree": tree})
+    result = logged.post("/api/groups/g1/check-links", json={"ids": ["1", "2", "f", "nada"]}).json()
+    assert {k: v["state"] for k, v in result.items()} == {"1": "dead", "2": "ok"}
+    body = {"links": [{"id": "1", "url": "https://muerto.test/"}, {"id": "2", "url": "https://otra.test/"},
+                      {"id": "f", "url": ""}]}
+    assert logged.post("/api/groups/g1/delete-links", json=body).json() == {"deleted": 1, "rev": 2}
+    saved = logged.get("/api/groups/g1").json()["tree"]["toolbar"]
+    assert [i["id"] for i in saved] == ["f"] and len(saved[0]["children"]) == 1

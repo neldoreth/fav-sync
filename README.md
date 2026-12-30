@@ -69,6 +69,10 @@ La web tiene colecciones en árbol, vistas de lista, tarjetas y compacta, búsqu
 mover o reordenar. Los iconos los descarga el propio servidor de cada sitio guardado (sin servicios de terceros)
 y los cachea en `data/icons`.
 
+**Buscar enlaces muertos** comprueba desde el servidor los marcadores del grupo y deja elegir cuáles borrar. Vienen
+marcados los que no admiten dudas (404, 410 o dominio inexistente); los que solo fallan desde el servidor (red local,
+VPN, certificado, caída temporal) salen como «dudosos», sin marcar.
+
 Datos en `fav-sync/data`; guarda las 50 versiones anteriores de cada grupo en `data/history`.
 Va por HTTP y está pensado solo para la red local o la VPN: no lo publiques en internet tal cual.
 Si olvidas la contraseña, borra `data/auth.json`, vuelve a crear el usuario y reconecta la app.

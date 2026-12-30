@@ -17,6 +17,7 @@ const ICONS = {
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
   up: "M12 19V5M6 11l6-6 6 6",
   down: "M12 5v14M6 13l6 6 6-6",
+  brokenLink: "M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.7 5.7l1-1M4 4l3 3M17 17l3 3",
   download: "M12 4v11M7 11l5 5 5-5M5 20h14",
   logout: "M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10",
 };
@@ -336,7 +337,7 @@ function render() {
     $("groups").value = group;
     $("export").href = `/api/groups/${group}/export.html`;
   }
-  for (const id of ["add", "add-folder", "delete-group"]) $(id).disabled = !data;
+  for (const id of ["add", "add-folder", "delete-group", "dead-links"]) $(id).disabled = !data;
   for (const button of $("views").children) button.classList.toggle("active", button.dataset.view === view);
   renderNav();
   renderItems();
@@ -387,7 +388,131 @@ function edit(id, parent, folder) {
   dialog.showModal();
 }
 
+// ---------- Enlaces muertos ----------
+
+const BATCH = 16;
+let linkRun = 0; // al cerrar o repetir, la búsqueda anterior se abandona
+let linkGroup = null;
+
+const checkedLinks = () => [...$("links-results").querySelectorAll("input[data-id]:checked")];
+
+function updateDeleteButton() {
+  const total = checkedLinks().length;
+  $("links-delete").disabled = !total;
+  $("links-delete").textContent = total ? `Borrar ${total} ${total === 1 ? "enlace" : "enlaces"}` : "Borrar";
+}
+
+function folderPath(id) {
+  const trail = [];
+  for (let at = index.get(id)?.parent; at; at = index.get(at)?.parent) trail.unshift(nameOf(at));
+  return trail.join(" / ");
+}
+
+function linkRow({ id, title, url, folder, detail }, checked) {
+  const box = element("input", { type: "checkbox", checked });
+  box.dataset.id = id;
+  box.dataset.url = url;
+  box.addEventListener("change", updateDeleteButton);
+  // Para revisarlo a mano antes de borrarlo (solo direcciones web).
+  const open = element("a", { href: url, target: "_blank", rel: "noopener noreferrer", textContent: url, title: url });
+  return element("li", {},
+    element("label", {}, box, element("span", { className: "name", textContent: title || hostOf(url) })),
+    element("div", { className: "link-info" }, open,
+      element("span", { textContent: `${detail} · ${folder}` })));
+}
+
+function linkSection(title, help, rows, checked) {
+  if (!rows.length) return null;
+  const list = element("ul", {}, ...rows.map((row) => linkRow(row, checked)));
+  const all = element("input", { type: "checkbox", checked });
+  all.addEventListener("change", () => {
+    for (const box of list.querySelectorAll("input")) box.checked = all.checked;
+    updateDeleteButton();
+  });
+  return element("section", {},
+    element("label", { className: "section-title" }, all, element("h3", { textContent: `${title} (${rows.length})` })),
+    element("p", { textContent: help }),
+    list);
+}
+
+async function findDeadLinks() {
+  const run = ++linkRun;
+  linkGroup = group;
+  // Foto de los datos: la web puede recargarse mientras dura la búsqueda.
+  const links = new Map([...index.values()]
+    .filter(({ item }) => !isFolder(item) && /^https?:/i.test(item.url))
+    .map(({ item }) => [item.id, { id: item.id, title: item.title, url: item.url, folder: folderPath(item.id) }]));
+  const ids = [...links.keys()];
+  const found = { dead: [], doubtful: [] };
+  const progress = $("links-progress");
+  Object.assign(progress, { hidden: !ids.length, max: ids.length, value: 0 });
+  $("links-results").replaceChildren();
+  $("links-error").textContent = "";
+  updateDeleteButton();
+  $("links").showModal();
+
+  let done = 0;
+  try {
+    for (; done < ids.length; done += BATCH) {
+      $("links-status").textContent = `Comprobando ${done} de ${ids.length}…`;
+      const results = await api(`groups/${linkGroup}/check-links`, "POST", { ids: ids.slice(done, done + BATCH) });
+      if (run !== linkRun) return;
+      for (const [id, { state, detail }] of Object.entries(results)) {
+        found[state]?.push({ ...links.get(id), detail });
+      }
+      progress.value = done + BATCH;
+    }
+  } catch (error) {
+    if (run !== linkRun) return;
+    $("links-error").textContent = `La comprobación se ha interrumpido: ${error.message}`;
+  }
+
+  progress.hidden = true;
+  const checked = Math.min(done, ids.length);
+  const problems = found.dead.length + found.doubtful.length;
+  $("links-status").textContent = `${checked} ${checked === 1 ? "enlace comprobado" : "enlaces comprobados"}. `
+    + (problems ? "Lo que borres desaparece de todos los navegadores; si son muchos, la app pedirá confirmación."
+      : "No se ha encontrado ninguno muerto.");
+  $("links-results").replaceChildren(...[
+    linkSection("Muertos", "La página o el dominio ya no existen.", found.dead, true),
+    linkSection("Dudosos", "El servidor no ha podido abrirlos, pero puede que a ti sí te funcionen (red local, VPN, "
+      + "caída temporal). Ábrelos antes de marcarlos.", found.doubtful, false),
+  ].filter(Boolean));
+  updateDeleteButton();
+}
+
+async function deleteDeadLinks() {
+  const boxes = checkedLinks();
+  const what = boxes.length === 1 ? "este enlace" : `estos ${boxes.length} enlaces`;
+  if (!confirm(`¿Borrar ${what} en todos los navegadores?`)) return;
+  $("links-delete").disabled = true;
+  $("links-error").textContent = "";
+  try {
+    const links = boxes.map((box) => ({ id: box.dataset.id, url: box.dataset.url }));
+    const { deleted } = await api(`groups/${linkGroup}/delete-links`, "POST", { links });
+    for (const box of boxes) box.closest("li").remove();
+    for (const section of $("links-results").querySelectorAll("section")) {
+      const left = section.querySelectorAll("li").length;
+      if (!left) section.remove();
+      else section.querySelector("h3").textContent = section.querySelector("h3").textContent.replace(/\d+/, left);
+    }
+    $("links-status").textContent = `${deleted} ${deleted === 1 ? "enlace borrado" : "enlaces borrados"}.`;
+    await load();
+  } catch (error) {
+    $("links-error").textContent = error.message;
+  }
+  updateDeleteButton();
+}
+
 // ---------- Eventos ----------
+
+$("dead-links").addEventListener("click", () => {
+  $("main").classList.remove("menu-open");
+  findDeadLinks();
+});
+$("links-close").addEventListener("click", () => $("links").close());
+$("links").addEventListener("close", () => { linkRun++; });
+$("links-delete").addEventListener("click", deleteDeadLinks);
 
 for (const node of document.querySelectorAll("[data-icon]")) node.prepend(icon(node.dataset.icon));
 const current = () => (selected === ALL ? "toolbar" : selected);
@@ -410,7 +535,7 @@ $("groups").addEventListener("change", () => {
   load();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "/" && !$("main").hidden && !$("editor").open && !/INPUT|SELECT/.test(document.activeElement.tagName)) {
+  if (event.key === "/" && !$("main").hidden && !$("editor").open && !$("links").open && !/INPUT|SELECT/.test(document.activeElement.tagName)) {
     event.preventDefault();
     $("search").focus();
   }

@@ -16,6 +16,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional
 
@@ -23,6 +24,8 @@ from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Request, Re
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+
+from . import links
 
 DATA = Path(os.environ.get("FAVSYNC_DATA", "/data"))
 STATIC = Path(__file__).parent / "static"
@@ -303,6 +306,55 @@ def delete_node(group_id: str, node_id: str):
         items, position = locate(group["tree"], node_id)
         items.pop(position)
         return {"rev": save_group(group_id, group)}
+
+
+# ---------- Enlaces muertos ----------
+
+LINK_BATCH = 16
+
+
+class LinkBatch(BaseModel):
+    ids: list[str] = Field(max_length=LINK_BATCH)
+
+
+class Link(BaseModel):
+    id: str
+    url: str
+
+
+class Links(BaseModel):
+    links: list[Link] = Field(max_length=10000)
+
+
+@app.post("/api/groups/{group_id}/check-links", dependencies=[Depends(require_session)])
+def check_links(group_id: str, body: LinkBatch):
+    """La web pide los enlaces por tandas. Solo se comprueban direcciones que están en los marcadores."""
+    tree = load_group(group_id)["tree"]
+    urls = {}
+    for node_id in body.ids:
+        found = find(tree, node_id)
+        if found and (url := found[0][found[1]].get("url")) is not None:
+            urls[node_id] = url
+    with ThreadPoolExecutor(max_workers=LINK_BATCH) as pool:
+        results = pool.map(links.check, urls.values())
+        return {node_id: {"url": urls[node_id], "state": state, "detail": detail}
+                for node_id, (state, detail) in zip(urls, results)}
+
+
+@app.post("/api/groups/{group_id}/delete-links", dependencies=[Depends(require_session)])
+def delete_links(group_id: str, body: Links):
+    """Borra varios marcadores en una sola revisión (así no se vacía el historial)."""
+    with lock:
+        group = load_group(group_id)
+        deleted = 0
+        for link in body.links:
+            found = find(group["tree"], link.id)
+            # Si mientras tanto ha cambiado de dirección, ya no es el enlace que se comprobó.
+            if found and found[0][found[1]].get("url") == link.url:
+                found[0].pop(found[1])
+                deleted += 1
+        rev = save_group(group_id, group) if deleted else group["rev"]
+        return {"deleted": deleted, "rev": rev}
 
 
 def netscape(items: list) -> str:
